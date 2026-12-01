@@ -25,6 +25,8 @@ export type ToolEvent =
   | 'clearGmsCache'
   | 'repairRkp'
   | 'issueRkp'
+  | 'openSoterBeta'
+  | 'openSoterHal'
   | 'openSoterLocal'
 
 type BusyPatch = 'sync' | 'restore' | null
@@ -64,6 +66,8 @@ const emit = defineEmits<{
   clearGmsCache: []
   repairRkp: []
   issueRkp: []
+  openSoterBeta: []
+  openSoterHal: []
   openSoterLocal: []
   'overlay-open': []
   'overlay-close': []
@@ -78,6 +82,8 @@ function runTool(event: ToolEvent): void {
     case 'clearGmsCache': emit('clearGmsCache'); break
     case 'repairRkp': emit('repairRkp'); break
     case 'issueRkp': emit('issueRkp'); break
+    case 'openSoterBeta': emit('openSoterBeta'); break
+    case 'openSoterHal': emit('openSoterHal'); break
     case 'openSoterLocal': emit('openSoterLocal'); break
   }
 }
@@ -163,6 +169,20 @@ const groups = computed<{ title: string, rows: ToolRow[] }[]>(() => [
         icon: Lock,
         title: tr('tools_rkp', 'Remote key provisioning'),
         summary: tr('tools_rkp_desc', 'Fix RKP or issue a local RKP Keybox.'),
+      },
+      {
+        key: 'soterBeta',
+        event: 'openSoterBeta',
+        icon: Lock,
+        title: tr('tools_soter_beta', 'Fix Tencent Soter Server (Testing)'),
+        summary: tr('tools_soter_beta_desc', 'Experimental compatibility for Tencent SoterServer. Requires Zygisk Next.'),
+      },
+      {
+        key: 'soterHal',
+        event: 'openSoterHal',
+        icon: BankCards,
+        title: tr('tools_wechat_soter', 'Fix WeChat payment fingerprint'),
+        summary: tr('tools_wechat_soter_desc', 'Configure the Qualcomm Soter service.'),
       },
       {
         key: 'soter',

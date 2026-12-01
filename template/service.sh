@@ -37,6 +37,34 @@ start_daemon() {
 
 start_daemon "$MODDIR/daemon" "$STATE_DIR/keymint-daemon.pid"
 start_daemon "$MODDIR/daemon-injector" "$STATE_DIR/injector-daemon.pid"
+# Keep the Qualcomm Soter watchdog alive independently of the KeyMint route.
+# It owns vendor.qti.hardware.soter.ISoter/default only when its persistent
+# software-TA takeover flag requests it; otherwise the stock HAL remains active.
+# Unlike the native daemons, soterta.sh is a foreground supervise loop, so the
+# shell started here is the watchdog itself and its pid is stable. start_daemon
+# expects the child to publish its own pid; use a pid-capturing launcher here.
+start_watchdog() {
+  script=$1
+  pidfile=$2
+  if [ -f "$pidfile" ]; then
+    pid=$(cat "$pidfile" 2>/dev/null)
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && pid_matches_script "$pid" "$script"; then
+      return 0
+    fi
+    rm -f "$pidfile"
+  fi
+  sh "$script" &
+  pid=$!
+  sleep 2
+  if kill -0 "$pid" 2>/dev/null && pid_matches_script "$pid" "$script"; then
+    echo "$pid" > "$pidfile"
+    return 0
+  fi
+  rm -f "$pidfile"
+  return 1
+}
+start_watchdog "$MODDIR/soterta.sh" "$STATE_DIR/soterta-watchdog.pid"
+
 # Resolve the active root implementation's resetprop binary.
 RESETPROP_BIN="$(command -v resetprop 2>/dev/null)"
 if [ -z "$RESETPROP_BIN" ]; then

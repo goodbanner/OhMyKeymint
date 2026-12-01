@@ -3,11 +3,12 @@
 //! Android app. There is no filesystem socket, remote relay, or SDK emulation.
 
 use crate::{
-    dispatch::{Outcome, Request},
-    identities,
+    dispatch::{self, Outcome, Request},
+    identities, remote,
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     io::{self, Read, Write},
     os::unix::net::UnixStream,
     sync::{
@@ -21,7 +22,10 @@ const MAX_FRAME: usize = 4 * 1024 * 1024;
 const AUTH_TIMEOUT: Duration = Duration::from_secs(2);
 const CALL_TIMEOUT: Duration = Duration::from_secs(25);
 const UNAVAILABLE: i32 = -20;
+const NO_SESSION: i32 = -1000;
+const SESSION_TTL: Duration = Duration::from_secs(120);
 // Process-local diagnostic state only: never retain credentials or write a file.
+static LAST_GATE: Mutex<&'static str> = Mutex::new("");
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -338,9 +342,51 @@ fn query_selection(
     Ok(selection)
 }
 
-pub fn active_config() -> Result<Option<identities::Config>, String> {
-    let config = identities::load()?;
-    Ok((config.enabled && !config.apps.is_empty()).then_some(config))
+/// Which SOTER backend is currently active. Local identities (the 1.4.6
+/// feature) take precedence; the remote relay is used only when no local
+/// identity set is configured. The two are mutually exclusive at runtime.
+pub enum Mode {
+    Local(identities::Config),
+    Remote(remote::Config),
+}
+
+fn log_gate(reason: &'static str) {
+    let mut previous = LAST_GATE.lock().unwrap_or_else(|error| error.into_inner());
+    if *previous != reason {
+        log::info!(target: "omk_soter_remote",
+            "event=soter path=native_remote stage=config reason={reason}");
+        *previous = reason;
+    }
+}
+
+fn remote_active_reason(config: &remote::Config, beta_enabled: bool) -> &'static str {
+    if !config.app_enabled {
+        "app_mode_disabled"
+    } else if !config.enabled {
+        "relay_disabled"
+    } else if beta_enabled {
+        "tencent_beta_enabled"
+    } else {
+        "ready"
+    }
+}
+
+pub fn active_config() -> Result<Option<Mode>, String> {
+    let local = identities::load()?;
+    if local.enabled && !local.apps.is_empty() {
+        return Ok(Some(Mode::Local(local)));
+    }
+    let config = remote::Config::load().inspect_err(|_| log_gate("config_unreadable"))?;
+    let beta_enabled = if config.app_enabled && config.enabled {
+        pif_common::soter::read()
+            .inspect_err(|_| log_gate("beta_config_unreadable"))
+            .map_err(|e| e.to_string())?
+    } else {
+        false
+    };
+    let reason = remote_active_reason(&config, beta_enabled);
+    log_gate(reason);
+    Ok((reason == "ready").then_some(Mode::Remote(config)))
 }
 
 /// Private root-created channels handed only to the exact SoterServer process.
@@ -359,8 +405,16 @@ pub fn serve(mut auth: UnixStream, mut calls: UnixStream) -> io::Result<()> {
                 } else {
                     return Err(invalid("Invalid SOTER authorization request"));
                 };
-                let config = identities::load().map_err(io::Error::other)?;
-                let uids = identities::app_uids(&config).map_err(io::Error::other)?;
+                let uids = match active_config() {
+                    Ok(Some(Mode::Local(config))) => {
+                        identities::app_uids(&config).map_err(io::Error::other)?
+                    }
+                    Ok(Some(Mode::Remote(config))) => {
+                        remote::app_uids(&config).map_err(io::Error::other)?
+                    }
+                    Ok(None) => Vec::new(),
+                    Err(error) => return Err(io::Error::other(error)),
+                };
                 write_frame(&mut auth, &Selection { uids })?;
                 if let Some(events) = observations {
                     events.publish();
@@ -371,18 +425,35 @@ pub fn serve(mut auth: UnixStream, mut calls: UnixStream) -> io::Result<()> {
             log::info!("SOTER authorization channel closed: {:?}", error.kind());
         }
     })?;
-    std::thread::Builder::new().name("omk-soter-local".into()).spawn(move || {
+    std::thread::Builder::new().name("omk-soter-call".into()).spawn(move || {
+        let mut sessions = Sessions::default();
         while let Ok(frame) = read_frame::<CallFrame>(&mut calls) {
             let started = Instant::now();
             let reply = match frame {
                 CallFrame::Hal(call) => {
                     let uid = call.uid;
                     let tx = call.tx;
-                    let outcome =
-                        identities::answer(uid, tx, call.request).unwrap_or_else(|error| {
-                            log::warn!("Local SOTER uid={uid} tx={tx} refused: {error}");
-                            Outcome::Code(UNAVAILABLE)
-                        });
+                    let outcome = match active_config() {
+                        Ok(Some(Mode::Local(_))) => {
+                            identities::answer(uid, tx, call.request).unwrap_or_else(|error| {
+                                log::warn!("Local SOTER uid={uid} tx={tx} refused: {error}");
+                                Outcome::Code(UNAVAILABLE)
+                            })
+                        }
+                        Ok(Some(Mode::Remote(config))) => match remote::app_uids(&config) {
+                            Ok(uids) if uids.binary_search(&uid).is_ok() => {
+                                sessions.answer(&config, call, |uid, tx, request| {
+                                    remote::forward_app(&config, uid, tx, request)
+                                })
+                            }
+                            _ => {
+                                log::warn!(target: "omk_soter_remote",
+                                    "event=soter path=native_remote stage=broker_authorize uid={uid} tx={tx} reason=uid_not_selected result={UNAVAILABLE}");
+                                Outcome::Code(UNAVAILABLE)
+                            }
+                        },
+                        _ => Outcome::Code(UNAVAILABLE),
+                    };
                     let code = match &outcome {
                         Outcome::Code(code)
                         | Outcome::Buffer { code, .. }
@@ -390,22 +461,25 @@ pub fn serve(mut auth: UnixStream, mut calls: UnixStream) -> io::Result<()> {
                         | Outcome::Exception { code, .. } => *code,
                     };
                     log::info!(
-                        "event=soter path=local stage=hal uid={uid} tx={tx} result={code} elapsed_ms={}",
+                        "event=soter stage=hal uid={uid} tx={tx} result={code} elapsed_ms={}",
                         started.elapsed().as_millis()
                     );
                     ReplyFrame::Hal(outcome)
                 }
                 CallFrame::Service { uid, tx, request } => {
-                    let reply = identities::answer_service(uid, tx, &request).unwrap_or_else(
-                        |error| {
-                            log::warn!(
-                                "Local SOTER service uid={uid} tx={tx} refused: {error}"
-                            );
-                            None
-                        },
-                    );
+                    // The service boundary is a local-identity feature only;
+                    // remote mode has no service-side answer and keeps the route.
+                    let reply = match active_config() {
+                        Ok(Some(Mode::Local(_))) => {
+                            identities::answer_service(uid, tx, &request).unwrap_or_else(|error| {
+                                log::warn!("Local SOTER service uid={uid} tx={tx} refused: {error}");
+                                None
+                            })
+                        }
+                        _ => None,
+                    };
                     log::info!(
-                        "event=soter path=local stage=service uid={uid} tx={tx} reply={} elapsed_ms={}",
+                        "event=soter stage=service uid={uid} tx={tx} reply={} elapsed_ms={}",
                         reply.as_ref().map_or(0, Vec::len),
                         started.elapsed().as_millis()
                     );
@@ -418,4 +492,100 @@ pub fn serve(mut auth: UnixStream, mut calls: UnixStream) -> io::Result<()> {
         }
     })?;
     Ok(())
+}
+
+struct Session {
+    uid: u32,
+    remote: u64,
+    config: remote::Config,
+    opened: Instant,
+}
+
+#[derive(Default)]
+struct Sessions {
+    next: u64,
+    entries: BTreeMap<u64, Session>,
+}
+
+impl Sessions {
+    fn answer(
+        &mut self,
+        config: &remote::Config,
+        call: Call,
+        send: impl FnOnce(u32, u32, &Request) -> Result<Outcome, String>,
+    ) -> Outcome {
+        self.entries.retain(|_, entry| entry.opened.elapsed() < SESSION_TTL);
+        let Call { uid, tx, mut request } = call;
+        if !dispatch::handles(tx) || dispatch::ATTK_TRANSACTIONS.contains(&tx) {
+            log::warn!(target: "omk_soter_remote",
+                "event=soter path=native_remote stage=session uid={uid} tx={tx} reason=unsupported_transaction result=-22");
+            return Outcome::Code(-22);
+        }
+        match &mut request {
+            Request::Uid(arg)
+            | Request::UidKey { uid: arg, .. }
+            | Request::InitSign { uid: arg, .. } => {
+                if *arg != 0 && *arg != uid {
+                    log::warn!(target: "omk_soter_remote",
+                        "event=soter path=native_remote stage=session uid={uid} tx={tx} reason=uid_argument_mismatch result=-22");
+                    return Outcome::Code(-22);
+                }
+                *arg = uid;
+            }
+            Request::Session(id) if tx == dispatch::TX_FINISH_SIGN => {
+                let Some(entry) = self.entries.get(id) else {
+                    log::warn!(target: "omk_soter_remote",
+                        "event=soter path=native_remote stage=session uid={uid} tx={tx} reason=missing_or_expired result={NO_SESSION}");
+                    return Outcome::Code(NO_SESSION);
+                };
+                if entry.uid != uid || entry.config != *config {
+                    log::warn!(target: "omk_soter_remote",
+                        "event=soter path=native_remote stage=session uid={uid} tx={tx} reason=owner_or_config_mismatch result={NO_SESSION}");
+                    return Outcome::Code(NO_SESSION);
+                }
+                *id = self.entries.remove(id).unwrap().remote;
+            }
+            Request::None if tx == dispatch::TX_GET_DEVICE_ID => {}
+            _ => {
+                log::warn!(target: "omk_soter_remote",
+                    "event=soter path=native_remote stage=session uid={uid} tx={tx} reason=invalid_request_shape result=-22");
+                return Outcome::Code(-22);
+            }
+        }
+        if tx == dispatch::TX_INIT_SIGN && self.entries.len() >= 64 {
+            log::warn!(target: "omk_soter_remote",
+                "event=soter path=native_remote stage=session uid={uid} tx={tx} reason=capacity result={NO_SESSION}");
+            return Outcome::Code(NO_SESSION);
+        }
+        let outcome = match send(uid, tx, &request) {
+            Ok(outcome) => outcome,
+            Err(_) => {
+                log::warn!(target: "omk_soter_remote",
+                    "event=soter path=native_remote stage=forward uid={uid} tx={tx} reason=remote_request_failed result={UNAVAILABLE}");
+                return Outcome::Code(UNAVAILABLE);
+            }
+        };
+        if let Outcome::Init { code: 0, session } = outcome {
+            if tx != dispatch::TX_INIT_SIGN || session == 0 {
+                log::warn!(target: "omk_soter_remote",
+                    "event=soter path=native_remote stage=session uid={uid} tx={tx} reason=invalid_remote_session result={NO_SESSION}");
+                return Outcome::Code(NO_SESSION);
+            }
+            self.next = match self.next.checked_add(1) {
+                Some(id) if id <= i64::MAX as u64 => id,
+                _ => {
+                    log::warn!(target: "omk_soter_remote",
+                        "event=soter path=native_remote stage=session uid={uid} tx={tx} reason=id_exhausted result={NO_SESSION}");
+                    return Outcome::Code(NO_SESSION);
+                }
+            };
+            self.entries.insert(
+                self.next,
+                Session { uid, remote: session, config: config.clone(), opened: Instant::now() },
+            );
+            Outcome::Init { code: 0, session: self.next }
+        } else {
+            outcome
+        }
+    }
 }

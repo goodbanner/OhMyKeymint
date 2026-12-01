@@ -29,6 +29,8 @@ import { isDev } from '../utils/dev'
 import HomeView, { type KeyboxStatus, type ModuleStatus, type TeeStatus } from './HomeView.vue'
 import PifFingerprintDialog from './PifFingerprintDialog.vue'
 import SettingsView from './SettingsView.vue'
+import SoterDialog from './SoterDialog.vue'
+import SoterHalDialog from './SoterHalDialog.vue'
 import SoterIdentityDialog from './SoterIdentityDialog.vue'
 import ApplicationsView from './ApplicationsView.vue'
 import ToolsView, { type ToolEvent } from './ToolsView.vue'
@@ -82,7 +84,11 @@ const rkpIssueError = ref('')
 const rkpIssuedArtifacts = ref<RkpIssuedArtifact[]>([])
 const pendingRkpImport = ref<RkpIssuedArtifact | null>(null)
 const pifOpen = ref(false)
+const soterOpen = ref(false)
+const soterHalOpen = ref(false)
 const soterLocalOpen = ref(false)
+const soterDialog = ref<InstanceType<typeof SoterDialog> | null>(null)
+const soterHalDialog = ref<InstanceType<typeof SoterHalDialog> | null>(null)
 const soterLocalDialog = ref<InstanceType<typeof SoterIdentityDialog> | null>(null)
 const keyboxOpen = ref(false)
 const selectedKeybox = ref<{ name: string, contents: Uint8Array } | null>(null)
@@ -322,6 +328,8 @@ function onApplicationsOverlayClose(): void {
 }
 
 function handleEscape(): void {
+  if (soterOpen.value && soterDialog.value?.busy) return
+  if (soterHalOpen.value && soterHalDialog.value?.busy) return
   if (soterLocalOpen.value) { soterLocalDialog.value?.requestClose(); return }
   if (rkpIssueOpen.value && rkpIssueBusy.value) return
   if (pageIndex.value === 2 && applicationsView.value?.dismissOverlay()) return
@@ -662,6 +670,8 @@ function onTool(event: ToolEvent): void {
     case 'clearGmsCache': gmsConfirmOpen.value = true; break
     case 'repairRkp': rkpError.value = ''; rkpOpen.value = true; break
     case 'issueRkp': void openRkpIssue(); break
+    case 'openSoterBeta': soterOpen.value = true; break
+    case 'openSoterHal': soterHalOpen.value = true; break
     case 'openSoterLocal': soterLocalOpen.value = true; break
   }
 }
@@ -790,6 +800,36 @@ watch(pifOpen, open => {
     })
   } else if (!open && overlayHistory.delete('pif-fingerprint')) history.consume('pif-fingerprint')
 })
+function trackSoterOverlay(): void {
+  const key = 'soter-beta'
+  if (!soterOpen.value || overlayHistory.has(key)) return
+  overlayHistory.add(key)
+  history.push(key, () => {
+    overlayHistory.delete(key)
+    if (soterDialog.value?.requestClose() === false) {
+      // Re-arm after the current popstate handler finishes so a busy dialog
+      // does not lose its back entry or close the page beneath it.
+      void nextTick(trackSoterOverlay)
+    }
+  })
+}
+watch(soterOpen, open => {
+  if (open) trackSoterOverlay()
+  else if (overlayHistory.delete('soter-beta')) history.consume('soter-beta')
+})
+function trackSoterHalOverlay(): void {
+  const key = 'soter-hal'
+  if (!soterHalOpen.value || overlayHistory.has(key)) return
+  overlayHistory.add(key)
+  history.push(key, () => {
+    overlayHistory.delete(key)
+    if (soterHalDialog.value?.requestClose() === false) void nextTick(trackSoterHalOverlay)
+  })
+}
+watch(soterHalOpen, open => {
+  if (open) trackSoterHalOverlay()
+  else if (overlayHistory.delete('soter-hal')) history.consume('soter-hal')
+})
 watch(soterLocalOpen, open => {
   if (open && !overlayHistory.has('soter-local')) {
     overlayHistory.add('soter-local')
@@ -890,6 +930,8 @@ watch(rkpImportConfirmOpen, open => {
           @clear-gms-cache="onTool('clearGmsCache')"
           @repair-rkp="onTool('repairRkp')"
           @issue-rkp="onTool('issueRkp')"
+          @open-soter-beta="onTool('openSoterBeta')"
+          @open-soter-hal="onTool('openSoterHal')"
           @open-soter-local="onTool('openSoterLocal')"
         />
       </Transition>
@@ -1117,6 +1159,8 @@ watch(rkpImportConfirmOpen, open => {
       </div>
     </MiuixDialog>
     <MiuixSnackbarHost />
+    <SoterDialog ref="soterDialog" v-model="soterOpen" :cli="cli" @notify="notify" />
+    <SoterHalDialog ref="soterHalDialog" v-model="soterHalOpen" :cli="cli" @notify="notify" />
     <SoterIdentityDialog ref="soterLocalDialog" v-model="soterLocalOpen" :cli="cli" />
   </div>
 </template>

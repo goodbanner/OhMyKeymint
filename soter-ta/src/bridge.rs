@@ -457,7 +457,9 @@ pub fn serve(mut auth: UnixStream, mut calls: UnixStream) -> io::Result<()> {
                         let mut uids = remote::app_uids(&config).map_err(io::Error::other)?;
                         if let Ok(local) = identities::load() {
                             if local_active(&local) {
-                                uids.extend(identities::app_uids(&local).map_err(io::Error::other)?);
+                                uids.extend(
+                                    identities::app_uids(&local).map_err(io::Error::other)?,
+                                );
                             }
                         }
                         uids.sort_unstable();

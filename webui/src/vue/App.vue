@@ -445,6 +445,7 @@ async function refreshDiagnostics(): Promise<void> {
       keymint: { status: 'running', pid: 1234 },
       keystore2: { status: 'running', pid: 1240 },
       injector: { status: 'running', pid: 1250 },
+      soter: { status: 'disabled', pid: null },
       tee: { status: 'available', version: 300, name: 'TEE KeyMint' },
       strongbox: { status: 'unavailable', version: null, name: null },
       rkp_tee: { status: 'available', pid: null },

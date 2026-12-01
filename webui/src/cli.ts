@@ -182,6 +182,7 @@ export interface DiagnosticsState {
   keymint: ServiceDiagnostic
   keystore2: ServiceDiagnostic
   injector: ServiceDiagnostic
+  soter: ServiceDiagnostic
   tee: HardwareDiagnostic
   strongbox: HardwareDiagnostic
   rkp_tee: ServiceDiagnostic
@@ -473,7 +474,7 @@ function parseHardwareDiagnostic(value: unknown): HardwareDiagnostic {
 function parseDiagnostics(output: string): DiagnosticsState {
   const parsed = parseCanonicalJson(output, 'service diagnostics')
   if (!isRecord(parsed)
-      || !hasOnlyKeys(parsed, ['keymint', 'keystore2', 'injector', 'tee', 'strongbox', 'rkp_tee', 'rkp_strongbox', 'selinux'])
+      || !hasOnlyKeys(parsed, ['keymint', 'keystore2', 'injector', 'soter', 'tee', 'strongbox', 'rkp_tee', 'rkp_strongbox', 'selinux'])
       || (parsed.selinux !== 'enforcing' && parsed.selinux !== 'permissive' && parsed.selinux !== 'unknown')) {
     throw new Error('OMK returned invalid service diagnostics')
   }
@@ -481,6 +482,7 @@ function parseDiagnostics(output: string): DiagnosticsState {
     keymint: parseServiceDiagnostic(parsed.keymint),
     keystore2: parseServiceDiagnostic(parsed.keystore2),
     injector: parseServiceDiagnostic(parsed.injector),
+    soter: parseServiceDiagnostic(parsed.soter),
     tee: parseHardwareDiagnostic(parsed.tee),
     strongbox: parseHardwareDiagnostic(parsed.strongbox),
     rkp_tee: parseServiceDiagnostic(parsed.rkp_tee),

@@ -26,7 +26,7 @@ import {
   Update,
 } from 'miuix-vue/icons'
 import type { AppEntry, AppList } from '../app_list/app_list'
-import type { Cli } from '../cli'
+import type { Cli, SoterHalState } from '../cli'
 import { i18n } from '../i18n'
 import { isDev } from '../utils/dev'
 import SoterIdentityDialog from './SoterIdentityDialog.vue'
@@ -172,6 +172,12 @@ const identityTarget = ref('')
 const identityLabel = ref('')
 const identityBatchTargets = ref<string[] | undefined>()
 const identityDialog = ref<InstanceType<typeof SoterIdentityDialog> | null>(null)
+// Per-app remote SOTER state is read on demand and saved immediately, so it is
+// kept separate from the OMK selection that only commits on Save.
+const soterSelection = ref<Pick<SoterHalState, 'enabled' | 'remote_enabled' | 'app_enabled' | 'app_targets'> | null>(null)
+const soterLoading = ref(false)
+const soterBusy = ref(false)
+const soterError = ref('')
 const unsubscribe = props.appList.subscribe(snapshot => { revision.value = snapshot.revision })
 let searchTimer = 0
 
@@ -222,6 +228,57 @@ const activeSelection = computed(() => {
 const activeApp = computed(() => selectedApp.value
   ? entries.value.find(entry => entry.targetKey === selectedApp.value?.targetKey) ?? selectedApp.value
   : null)
+const appSoterSelected = computed(() => {
+  const app = activeApp.value
+  if (!app) return false
+  return soterSelection.value?.app_targets.includes(app.targetKey) === true
+})
+const appSoterReady = computed(() => soterSelection.value?.app_enabled === true
+  && soterSelection.value?.remote_enabled === true)
+
+function retainSoterSelection(state: SoterHalState): void {
+  soterSelection.value = {
+    enabled: state.enabled,
+    remote_enabled: state.remote_enabled,
+    app_enabled: state.app_enabled,
+    app_targets: [...state.app_targets],
+  }
+}
+
+async function loadAppSoter(): Promise<void> {
+  if (soterLoading.value) return
+  soterLoading.value = true
+  soterError.value = ''
+  try {
+    retainSoterSelection(await props.cli.getSoterHal())
+  } catch (error) {
+    soterSelection.value = null
+    soterError.value = error instanceof Error
+      ? error.message
+      : translate('soter_app_load_error', 'Unable to read app SOTER settings. Check that the installed module is up to date.')
+  } finally {
+    soterLoading.value = false
+  }
+}
+
+async function setAppSoter(enabled: boolean): Promise<void> {
+  const app = activeApp.value
+  if (!app || soterBusy.value || props.loading || props.saving) return
+  soterBusy.value = true
+  soterError.value = ''
+  try {
+    retainSoterSelection(await props.cli.setSoterAppTarget(app.targetKey, enabled))
+    void showSnackbar({ message: translate('soter_app_saved', 'App SOTER selection saved') })
+  } catch (error) {
+    soterError.value = error instanceof Error
+      ? error.message
+      : translate('soter_app_save_error', 'Unable to save this app SOTER selection. Retry to read the current setting.')
+    void loadAppSoter()
+  } finally {
+    soterBusy.value = false
+  }
+}
+
 const profileCounts = computed(() => {
   const counts = new Map<string, number>()
   for (const entry of props.appList.getEntries()) {
@@ -348,6 +405,7 @@ function openProfile(entry: AppEntry): void {
   profileMenuOpen.value = false
   selectedApp.value = entry
   emit('profile-change', true)
+  void loadAppSoter()
 }
 
 async function runApplicationAction(action: 'start' | 'stop' | 'restart'): Promise<void> {
@@ -635,6 +693,25 @@ defineExpose({ dismissOverlay, hasOverlay })
           <MiuixIcon :icon="ChevronForward" :size="20" />
         </button>
       </MiuixCard>
+
+      <MiuixCard class="application-profile__section" press-feedback="none">
+        <MiuixSwitchPreference
+          :model-value="appSoterSelected && appSoterReady"
+          :title="translate('soter_app_enabled', 'Take over remote SOTER')"
+          :summary="translate('soter_app_enabled_desc', 'Forward this app SOTER requests to the remote relay. Requires remote SOTER to be configured in Tools.')"
+          :disabled="soterLoading || soterBusy || loading || saving"
+          @update:model-value="setAppSoter"
+        />
+        <p v-if="soterSelection?.enabled" class="application-profile__note">
+          {{ translate('soter_app_global_effect', 'The software SOTER TA is active globally; this switch only selects which apps use the remote relay.') }}
+        </p>
+        <p v-else-if="appSoterSelected && !appSoterReady" class="application-profile__note application-profile__note--warning" role="status">
+          {{ translate('soter_app_inactive', 'This app is selected but remote SOTER is not active yet. Configure and enable it in Tools first.') }}
+        </p>
+        <p v-if="soterError" class="application-profile__note application-profile__note--warning" role="status">
+          {{ soterError }}
+        </p>
+      </MiuixCard>
     </div>
 
     <SoterIdentityDialog
@@ -700,6 +777,8 @@ defineExpose({ dismissOverlay, hasOverlay })
 .application-profile__identity-text span { overflow: hidden; color: var(--m-color-on-surface-variant-summary); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 .application-profile__uid { flex: none; padding: 3px 9px; border-radius: 999px; color: var(--m-color-primary); background: color-mix(in srgb, var(--m-color-primary) 12%, transparent); font-size: 11px; font-weight: 700; }
 .application-profile__section { margin: 0 16px 10px; overflow: hidden; border-radius: 18px; background: var(--m-color-surface-container-low, var(--m-color-surface-container)); }
+.application-profile__note { margin: 0; padding: 0 16px 12px; color: var(--m-color-on-surface-variant); font-size: 13px; line-height: 1.45; }
+.application-profile__note--warning { color: var(--m-color-error, #b3261e); }
 .application-profile__action { display: flex; width: 100%; min-height: 56px; align-items: center; gap: 12px; padding: 8px 14px; border: 0; background: transparent; color: var(--m-color-on-surface); text-align: start; font: inherit; }
 .application-profile__action:disabled { opacity: .5; }
 .application-profile__action-icon { display: grid; width: 30px; place-items: center; color: var(--m-color-on-surface-variant-summary); }

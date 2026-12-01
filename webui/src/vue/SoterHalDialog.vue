@@ -31,6 +31,7 @@ const deviceId = ref('')
 const tlsInsecure = ref(false)
 const uidMap = ref('')
 const soterBetaEnabled = ref(false)
+const soterLocalEnabled = ref(false)
 const saved = ref<SoterHalState | null>(null)
 const status = ref<'loading' | 'ready' | 'error'>('loading')
 const errorMessage = ref('')
@@ -82,10 +83,11 @@ async function load(): Promise<void> {
   saved.value = null
   errorMessage.value = ''
   soterBetaEnabled.value = false
+  soterLocalEnabled.value = false
   try {
     await afterPaint()
     if (currentGeneration !== generation || !props.modelValue) return
-    const [state, betaState] = preview
+    const [state, betaState, localState] = preview
       ? [{
           enabled: false,
           remote_enabled: false,
@@ -96,8 +98,8 @@ async function load(): Promise<void> {
           uid_map: '',
           app_enabled: false,
           app_targets: [],
-        }, { enabled: false }]
-      : await Promise.all([props.cli.getSoterHal(), props.cli.getSoterBeta()])
+        }, { enabled: false }, { enabled: false }]
+      : await Promise.all([props.cli.getSoterHal(), props.cli.getSoterBeta(), props.cli.getSoterLocal()])
     if (currentGeneration !== generation || !props.modelValue) return
     enabled.value = state.enabled
     remoteEnabled.value = state.remote_enabled
@@ -109,6 +111,7 @@ async function load(): Promise<void> {
     uidMap.value = state.uid_map
     saved.value = { ...state }
     soterBetaEnabled.value = betaState.enabled
+    soterLocalEnabled.value = localState.enabled
     status.value = 'ready'
   } catch (error) {
     if (currentGeneration !== generation || !props.modelValue) return
@@ -188,7 +191,10 @@ async function apply(): Promise<void> {
           @update:model-value="setSoftwareTakeoverEnabled"
         />
         <p class="soter-hal-dialog__hint">
-          {{ tr('soter_hal_enabled_desc', 'The software TA takes over the stock Soter HAL. Remote forwarding remains limited to apps individually enabled in Add package names; other apps use the software TA locally. Turning this off restores the stock Soter HAL.') }}
+          {{ tr('soter_hal_enabled_desc', 'The software TA takes over the stock Soter HAL. Remote forwarding stays limited to the apps you enable individually on each app details page; other apps use the software TA locally. Turning this off restores the stock Soter HAL.') }}
+        </p>
+        <p v-if="softwareTakeoverEnabled && soterLocalEnabled" class="soter-hal-dialog__hint soter-hal-dialog__hint--warning" role="status">
+          {{ tr('soter_hal_local_fallback', 'Local SOTER identities are enabled. The remote relay takes priority while it is active; local identities only serve apps the relay does not cover.') }}
         </p>
         <MiuixSwitchPreference
           v-model="remoteEnabled"
@@ -254,6 +260,7 @@ async function apply(): Promise<void> {
 .soter-hal-dialog__loading { display: flex; flex: 1; min-height: 64px; align-items: center; justify-content: center; gap: 12px; color: var(--m-color-on-surface-variant-summary); }
 .soter-hal-dialog__error { color: var(--m-color-error) !important; }
 .soter-hal-dialog__hint { font-size: 13px !important; }
+.soter-hal-dialog__hint--warning { color: var(--m-color-warning) !important; }
 .soter-hal-dialog__actions { display: flex; gap: 12px; }
 .soter-hal-dialog__actions > * { flex: 1; min-width: 0; }
 .soter-hal-dialog :deep(.m-basic-component) { padding: 8px 0; }

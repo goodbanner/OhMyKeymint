@@ -342,9 +342,10 @@ fn query_selection(
     Ok(selection)
 }
 
-/// Which SOTER backend is currently active. Local identities (the 1.4.6
-/// feature) take precedence; the remote relay is used only when no local
-/// identity set is configured. The two are mutually exclusive at runtime.
+/// Which SOTER backend is currently active. The remote relay is preferred;
+/// local identities serve only while the relay is not ready. Both may stay
+/// configured at once, so enabling the relay never silently discards the local
+/// identity set.
 pub enum Mode {
     Local(identities::Config),
     Remote(remote::Config),
@@ -371,22 +372,62 @@ fn remote_active_reason(config: &remote::Config, beta_enabled: bool) -> &'static
     }
 }
 
+fn local_active(config: &identities::Config) -> bool {
+    config.enabled && !config.apps.is_empty()
+}
+
+/// The relay wins whenever it is ready; local identities are the fallback.
 pub fn active_config() -> Result<Option<Mode>, String> {
-    let local = identities::load()?;
-    if local.enabled && !local.apps.is_empty() {
+    let local = identities::load().ok().filter(local_active);
+    let remote_config = match remote::Config::load() {
+        Ok(config) => Some(config),
+        Err(_) => {
+            log_gate("config_unreadable");
+            None
+        }
+    };
+    if let Some(config) = remote_config {
+        let beta_enabled = if config.app_enabled && config.enabled {
+            match pif_common::soter::read() {
+                Ok(enabled) => enabled,
+                Err(_) => {
+                    log_gate("beta_config_unreadable");
+                    return Ok(local.map(Mode::Local));
+                }
+            }
+        } else {
+            false
+        };
+        let reason = remote_active_reason(&config, beta_enabled);
+        if reason == "ready" {
+            log_gate(reason);
+            return Ok(Some(Mode::Remote(config)));
+        }
+        if let Some(local) = local {
+            log_gate("local_identities_active");
+            return Ok(Some(Mode::Local(local)));
+        }
+        log_gate(reason);
+        return Ok(None);
+    }
+    if let Some(local) = local {
+        log_gate("local_identities_active");
         return Ok(Some(Mode::Local(local)));
     }
-    let config = remote::Config::load().inspect_err(|_| log_gate("config_unreadable"))?;
-    let beta_enabled = if config.app_enabled && config.enabled {
-        pif_common::soter::read()
-            .inspect_err(|_| log_gate("beta_config_unreadable"))
-            .map_err(|e| e.to_string())?
-    } else {
-        false
-    };
-    let reason = remote_active_reason(&config, beta_enabled);
-    log_gate(reason);
-    Ok((reason == "ready").then_some(Mode::Remote(config)))
+    Ok(None)
+}
+
+/// Local identities that may answer while the relay leads for its own apps.
+fn local_identity_config() -> Option<identities::Config> {
+    identities::load().ok().filter(local_active)
+}
+
+/// The SOTER service boundary is a local-identity feature: the relay has no
+/// service-side answer, so this path ignores relay priority and keeps local
+/// identities active even while the relay serves the HAL boundary.
+fn local_service_config() -> Result<Option<identities::Config>, String> {
+    let config = identities::load()?;
+    Ok(local_active(&config).then_some(config))
 }
 
 /// Private root-created channels handed only to the exact SoterServer process.
@@ -410,7 +451,18 @@ pub fn serve(mut auth: UnixStream, mut calls: UnixStream) -> io::Result<()> {
                         identities::app_uids(&config).map_err(io::Error::other)?
                     }
                     Ok(Some(Mode::Remote(config))) => {
-                        remote::app_uids(&config).map_err(io::Error::other)?
+                        // The relay serves only its own app list, but local
+                        // identities still answer the remaining apps, so both
+                        // sets must stay authorized while the relay is ahead.
+                        let mut uids = remote::app_uids(&config).map_err(io::Error::other)?;
+                        if let Ok(local) = identities::load() {
+                            if local_active(&local) {
+                                uids.extend(identities::app_uids(&local).map_err(io::Error::other)?);
+                            }
+                        }
+                        uids.sort_unstable();
+                        uids.dedup();
+                        uids
                     }
                     Ok(None) => Vec::new(),
                     Err(error) => return Err(io::Error::other(error)),
@@ -446,11 +498,21 @@ pub fn serve(mut auth: UnixStream, mut calls: UnixStream) -> io::Result<()> {
                                     remote::forward_app(&config, uid, tx, request)
                                 })
                             }
-                            _ => {
-                                log::warn!(target: "omk_soter_remote",
-                                    "event=soter path=native_remote stage=broker_authorize uid={uid} tx={tx} reason=uid_not_selected result={UNAVAILABLE}");
-                                Outcome::Code(UNAVAILABLE)
-                            }
+                            // Apps outside the relay list keep their local
+                            // identity answer: the relay leads, it does not
+                            // blank the local set for uncovered apps.
+                            _ => match local_identity_config() {
+                                Some(local) => identities::answer(uid, tx, call.request)
+                                    .unwrap_or_else(|error| {
+                                        log::warn!("Local SOTER uid={uid} tx={tx} refused: {error}");
+                                        Outcome::Code(UNAVAILABLE)
+                                    }),
+                                None => {
+                                    log::warn!(target: "omk_soter_remote",
+                                        "event=soter path=native_remote stage=broker_authorize uid={uid} tx={tx} reason=uid_not_selected result={UNAVAILABLE}");
+                                    Outcome::Code(UNAVAILABLE)
+                                }
+                            },
                         },
                         _ => Outcome::Code(UNAVAILABLE),
                     };
@@ -469,8 +531,8 @@ pub fn serve(mut auth: UnixStream, mut calls: UnixStream) -> io::Result<()> {
                 CallFrame::Service { uid, tx, request } => {
                     // The service boundary is a local-identity feature only;
                     // remote mode has no service-side answer and keeps the route.
-                    let reply = match active_config() {
-                        Ok(Some(Mode::Local(_))) => {
+                    let reply = match local_service_config() {
+                        Ok(Some(_)) => {
                             identities::answer_service(uid, tx, &request).unwrap_or_else(|error| {
                                 log::warn!("Local SOTER service uid={uid} tx={tx} refused: {error}");
                                 None

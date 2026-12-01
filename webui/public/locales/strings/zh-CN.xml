@@ -341,7 +341,8 @@
     <string name="soter_hal_desc">配置按应用的远程 SOTER 或 Qualcomm 全局 HAL 兼容模式。</string>
     <string name="soter_hal_warning">该功能可能会造成抖音账户概率性封禁，以及其它未知问题，如果您要开启该功能请酌情考虑！</string>
     <string name="soter_hal_enabled">启用远程Soter服务</string>
-    <string name="soter_hal_enabled_desc">启用软件 TA 和按应用 SOTER。“添加包名”中单独选择的 APP 才会按应用转发。</string>
+    <string name="soter_hal_enabled_desc">启用软件 TA 和按应用 SOTER。只有你在各 APP 详情页里单独开启的 APP 才会按应用转发。</string>
+    <string name="soter_hal_local_fallback">本地 SOTER 身份已启用。远程中继生效时优先走中继，本地身份只为中继未覆盖的 APP 提供应答。</string>
     <string name="soter_hal_remote_enabled">启用远程 Soter 中继</string>
     <string name="soter_hal_url">Soter 服务器地址</string>
     <string name="soter_hal_device_id">B 设备 ID</string>

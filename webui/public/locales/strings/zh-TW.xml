@@ -245,7 +245,8 @@
     <string name="soter_beta_preview">僅為介面預覽，此處無法儲存裝置設定。</string>
     <string name="soter_hal_desc">設定依應用程式的遠端 SOTER 或 Qualcomm 全域 HAL 相容模式。</string>
     <string name="soter_hal_enabled">啟用遠端 Soter 服務</string>
-    <string name="soter_hal_enabled_desc">啟用軟體 TA 和依應用程式 SOTER。僅「新增套件名稱」中單獨選擇的 APP 會進行依應用程式轉發。</string>
+    <string name="soter_hal_enabled_desc">啟用軟體 TA 和依應用程式 SOTER。只有你在各 APP 詳情頁中單獨開啟的 APP 才會進行依應用程式轉發。</string>
+    <string name="soter_hal_local_fallback">本機 SOTER 身分已啟用。遠端中繼生效時優先走中繼，本機身分僅為中繼未涵蓋的 APP 提供回應。</string>
     <string name="soter_hal_remote_desc">允許 SOTER 請求使用已儲存的中繼。依應用程式模式下，還需開啟對應 APP 的獨立開關。</string>
     <string name="soter_hal_exclusive">啟用全域 HAL 接管或依應用程式遠端 SOTER 前，請先關閉修復Tencent Soter Server (測試)。</string>
     <string name="soter_app_master">依應用程式接管 SOTER 服務</string>

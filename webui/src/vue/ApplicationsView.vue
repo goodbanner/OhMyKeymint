@@ -696,17 +696,17 @@ defineExpose({ dismissOverlay, hasOverlay })
 
       <MiuixCard class="application-profile__section" press-feedback="none">
         <MiuixSwitchPreference
-          :model-value="appSoterSelected && appSoterReady"
+          :model-value="appSoterSelected"
           :title="translate('soter_app_enabled', 'Take over remote SOTER')"
           :summary="translate('soter_app_enabled_desc', 'Forward this app SOTER requests to the remote relay. Requires remote SOTER to be configured in Tools.')"
           :disabled="soterLoading || soterBusy || loading || saving"
           @update:model-value="setAppSoter"
         />
-        <p v-if="soterSelection?.enabled" class="application-profile__note">
-          {{ translate('soter_app_global_effect', 'The software SOTER TA is active globally; this switch only selects which apps use the remote relay.') }}
-        </p>
-        <p v-else-if="appSoterSelected && !appSoterReady" class="application-profile__note application-profile__note--warning" role="status">
+        <p v-if="appSoterSelected && !appSoterReady" class="application-profile__note application-profile__note--warning" role="status">
           {{ translate('soter_app_inactive', 'This app is selected but remote SOTER is not active yet. Configure and enable it in Tools first.') }}
+        </p>
+        <p v-else-if="soterSelection?.enabled" class="application-profile__note">
+          {{ translate('soter_app_global_effect', 'The software SOTER TA is active globally; this switch only selects which apps use the remote relay.') }}
         </p>
         <p v-if="soterError" class="application-profile__note application-profile__note--warning" role="status">
           {{ soterError }}

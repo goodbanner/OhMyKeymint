@@ -504,7 +504,7 @@ pub fn serve(mut auth: UnixStream, mut calls: UnixStream) -> io::Result<()> {
                             // identity answer: the relay leads, it does not
                             // blank the local set for uncovered apps.
                             _ => match local_identity_config() {
-                                Some(local) => identities::answer(uid, tx, call.request)
+                                Some(_) => identities::answer(uid, tx, call.request)
                                     .unwrap_or_else(|error| {
                                         log::warn!("Local SOTER uid={uid} tx={tx} refused: {error}");
                                         Outcome::Code(UNAVAILABLE)

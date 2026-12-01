@@ -28,9 +28,9 @@ use libc::{c_char, c_void};
 
 #[path = "soter/attk.rs"]
 mod attk;
+mod engineer;
 #[path = "soter/ids.rs"]
 mod ids;
-mod engineer;
 #[cfg(target_arch = "aarch64")]
 mod property_area;
 mod soter;

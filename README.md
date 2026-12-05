@@ -46,6 +46,10 @@ touch /data/adb/omk/restart.all
 
 哪些设置需要重启服务或设备，请参阅[生效说明](docs/CONFIGURATION.md#how-changes-are-loaded)。
 
+## 开发者
+
+维护者将上游 CustomMyKeymint 的新功能移植到本仓库时，请参阅[上游移植指南](docs/UPSTREAM-PORTING-GUIDE.md)。
+
 ## 许可与致谢
 
 使用前须阅读并同时遵守 [General License Agreement v4 或后续版本](LICENSE.md) 和 [Oh My Keymint License](LICENSE-2)。

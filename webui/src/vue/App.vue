@@ -60,6 +60,7 @@ const keyboxStatus = ref<KeyboxStatus>('loading')
 const keyboxSource = ref<'google_hardware' | 'google_remote' | 'unknown'>('unknown')
 const keyboxLevel = ref<'tee' | 'strongbox' | 'unknown'>('unknown')
 const keyboxRevocation = ref<KeyboxRevocationStatus>('not_checked')
+const keyboxExpiry = ref<number | null>(null)
 const diagnostics = shallowRef<DiagnosticsState | null>(null)
 const diagnosticsStatus = ref<'loading' | 'ready' | 'error'>('loading')
 const teeStatus = ref<TeeStatus>('loading')
@@ -79,9 +80,12 @@ const rkpIncludeFingerprint = ref(false)
 const rkpFingerprint = ref('')
 const rkpProtocols: RkpProtocol[] = ['auto', 'v2', 'v1', 'v1-native']
 const rkpListBusy = ref(false)
-const rkpIssuanceBusy = computed(() => rkpIssueBusy.value || rkpListBusy.value)
+const rkpIssuanceBusy = computed(() => rkpIssueBusy.value || rkpListBusy.value || rkpRemoveBusy.value)
 const rkpIssueError = ref('')
 const rkpIssuedArtifacts = ref<RkpIssuedArtifact[]>([])
+const rkpRemoveConfirmOpen = ref(false)
+const pendingRkpRemove = ref<RkpIssuedArtifact | null>(null)
+const rkpRemoveBusy = ref(false)
 const pendingRkpImport = ref<RkpIssuedArtifact | null>(null)
 const pifOpen = ref(false)
 const soterOpen = ref(false)
@@ -415,7 +419,12 @@ async function refreshIdentity(force = false): Promise<void> {
       keyboxSource.value = value.source
       keyboxLevel.value = value.level
       keyboxRevocation.value = value.valid ? 'checking' : value.revocation
-    } else keyboxStatus.value = 'error'
+      if (value.valid) void loadKeyboxExpiry()
+      else keyboxExpiry.value = null
+    } else {
+      keyboxStatus.value = 'error'
+      keyboxExpiry.value = null
+    }
     if (patch.status === 'fulfilled') securityPatch.value = patch.value
     if (tee.status === 'fulfilled') teeStatus.value = 'normal'
     else teeStatus.value = 'error'
@@ -435,6 +444,29 @@ async function refreshIdentity(force = false): Promise<void> {
     }
   } catch (error) {
     console.error('Unable to load OMK identity:', error)
+  }
+}
+
+/// Earliest notAfter across every certificate the installed Keybox presents.
+///
+/// The chain stops verifying as soon as its first certificate expires, and a
+/// locally issued RKP keybox can carry a leaf that lives only days, so the Home
+/// card warns before an app starts failing attestation for no visible reason.
+async function loadKeyboxExpiry(): Promise<void> {
+  try {
+    const inspector = await cli.getKeyboxInspector()
+    const stamps: number[] = []
+    for (const chain of [inspector.rsa, inspector.ec]) {
+      if (!chain) continue
+      for (const certificate of chain.certificates) {
+        const at = Date.parse(certificate.valid_until)
+        if (Number.isFinite(at)) stamps.push(at)
+      }
+    }
+    keyboxExpiry.value = stamps.length ? Math.min(...stamps) : null
+  } catch (error) {
+    console.error('Unable to read the Keybox expiry:', error)
+    keyboxExpiry.value = null
   }
 }
 
@@ -629,6 +661,39 @@ function requestRkpImport(artifact: RkpIssuedArtifact): void {
   rkpIssueError.value = ''
   pendingRkpImport.value = artifact
   rkpImportConfirmOpen.value = true
+}
+
+function requestRkpRemove(artifact: RkpIssuedArtifact): void {
+  if (rkpIssuanceBusy.value) return
+  rkpIssueError.value = ''
+  pendingRkpRemove.value = artifact
+  rkpRemoveConfirmOpen.value = true
+}
+
+async function removeRkpKeybox(): Promise<void> {
+  const artifact = pendingRkpRemove.value
+  if (!artifact || rkpIssuanceBusy.value || !rkpRemoveConfirmOpen.value) return
+  rkpRemoveBusy.value = true
+  rkpIssueError.value = ''
+  try {
+    await afterPaint()
+    if (isDev()) {
+      notify(i18n.t('maintenance_preview_only'))
+      rkpRemoveConfirmOpen.value = false
+      pendingRkpRemove.value = null
+      return
+    }
+    await cli.removeIssuedRkpKeybox(artifact.id)
+    rkpIssuedArtifacts.value = rkpIssuedArtifacts.value.filter(item => item.id !== artifact.id)
+    notify(i18n.t('rkp_remove_completed'))
+    rkpRemoveConfirmOpen.value = false
+    pendingRkpRemove.value = null
+  } catch (error) {
+    rkpIssueError.value = error instanceof Error ? error.message : String(error)
+    notify(rkpIssueError.value, true)
+  } finally {
+    rkpRemoveBusy.value = false
+  }
 }
 
 async function importRkpKeybox(): Promise<void> {
@@ -869,7 +934,7 @@ watch(rkpOpen, open => {
   if (open) trackRkpOverlay()
   else if (overlayHistory.delete('rkp')) history.consume('rkp')
 })
-function trackRkpIssuanceOverlay(key: 'rkp-issuance' | 'rkp-issue-confirm' | 'rkp-import-confirm', open: boolean): void {
+function trackRkpIssuanceOverlay(key: 'rkp-issuance' | 'rkp-issue-confirm' | 'rkp-import-confirm' | 'rkp-remove-confirm', open: boolean): void {
   if (!open || overlayHistory.has(key)) return
   overlayHistory.add(key)
   history.push(key, () => {
@@ -877,7 +942,8 @@ function trackRkpIssuanceOverlay(key: 'rkp-issuance' | 'rkp-issue-confirm' | 'rk
     if (rkpIssueBusy.value) void nextTick(() => trackRkpIssuanceOverlay(key, true))
     else if (key === 'rkp-issuance') rkpIssueOpen.value = false
     else if (key === 'rkp-issue-confirm') rkpIssueConfirmOpen.value = false
-    else rkpImportConfirmOpen.value = false
+    else if (key === 'rkp-import-confirm') rkpImportConfirmOpen.value = false
+    else rkpRemoveConfirmOpen.value = false
   })
 }
 watch(rkpIssueOpen, open => {
@@ -892,6 +958,10 @@ watch(rkpImportConfirmOpen, open => {
   if (open) trackRkpIssuanceOverlay('rkp-import-confirm', true)
   else if (overlayHistory.delete('rkp-import-confirm')) history.consume('rkp-import-confirm')
 })
+watch(rkpRemoveConfirmOpen, open => {
+  if (open) trackRkpIssuanceOverlay('rkp-remove-confirm', true)
+  else if (overlayHistory.delete('rkp-remove-confirm')) history.consume('rkp-remove-confirm')
+})
 </script>
 
 <template>
@@ -904,6 +974,7 @@ watch(rkpImportConfirmOpen, open => {
           :keybox-source="keyboxSource"
           :keybox-level="keyboxLevel"
           :keybox-revocation="keyboxRevocation"
+          :keybox-expiry="keyboxExpiry"
           :diagnostics="diagnostics"
           :diagnostics-status="diagnosticsStatus"
           :tee-status="teeStatus"
@@ -1059,49 +1130,73 @@ watch(rkpImportConfirmOpen, open => {
       :model-value="rkpIssueOpen"
       :title="i18n.t('tools_issue_rkp')"
       :close-on-click-modal="!rkpIssueBusy"
-      @update:model-value="value => { if (!rkpIssueBusy && !rkpIssueConfirmOpen && !rkpImportConfirmOpen) rkpIssueOpen = value }"
+      @update:model-value="value => { if (!rkpIssueBusy && !rkpIssueConfirmOpen && !rkpImportConfirmOpen && !rkpRemoveConfirmOpen) rkpIssueOpen = value }"
     >
-      <div class="confirm-sheet" :aria-busy="rkpIssuanceBusy">
-        <p>{{ i18n.t('rkp_issue_description') }}</p>
-        <div class="rkp-protocol-options" role="radiogroup" :aria-label="i18n.t('rkp_protocol')">
-          <MiuixRadioButtonPreference
-            v-for="protocol in rkpProtocols"
-            :key="protocol"
-            :model-value="rkpProtocol === protocol"
-            :title="i18n.t(`rkp_protocol_${protocol}`)"
+      <div class="confirm-sheet rkp-sheet" :aria-busy="rkpIssuanceBusy">
+        <section class="rkp-section">
+          <header class="rkp-section__header">
+            <h3 class="rkp-section__title">{{ i18n.t('rkp_section_protocol') }}</h3>
+          </header>
+          <p class="rkp-section__hint">{{ i18n.t('rkp_issue_description') }}</p>
+          <div class="rkp-protocol-options" role="radiogroup" :aria-label="i18n.t('rkp_protocol')">
+            <MiuixRadioButtonPreference
+              v-for="protocol in rkpProtocols"
+              :key="protocol"
+              :model-value="rkpProtocol === protocol"
+              :title="i18n.t(`rkp_protocol_${protocol}`)"
+              :disabled="rkpIssuanceBusy || rkpIssueConfirmOpen"
+              @select="rkpProtocol = protocol"
+            />
+          </div>
+        </section>
+
+        <section class="rkp-section">
+          <header class="rkp-section__header">
+            <h3 class="rkp-section__title">{{ i18n.t('rkp_section_signing') }}</h3>
+          </header>
+          <MiuixSwitchPreference
+            v-model="rkpIncludeFingerprint"
+            :title="i18n.t('rkp_include_fingerprint')"
+            :summary="i18n.t('rkp_include_fingerprint_desc')"
             :disabled="rkpIssuanceBusy || rkpIssueConfirmOpen"
-            @select="rkpProtocol = protocol"
           />
-        </div>
-        <MiuixSwitchPreference
-          v-model="rkpIncludeFingerprint"
-          :title="i18n.t('rkp_include_fingerprint')"
-          :summary="i18n.t('rkp_include_fingerprint_desc')"
-          :disabled="rkpIssuanceBusy || rkpIssueConfirmOpen"
-        />
-        <label class="rkp-fingerprint-field">
-          <span>{{ i18n.t('rkp_fingerprint') }}</span>
-          <input v-model="rkpFingerprint" :disabled="rkpIssuanceBusy || rkpIssueConfirmOpen"
-            maxlength="1024" spellcheck="false" autocapitalize="none" autocomplete="off"
-            :placeholder="i18n.t('rkp_fingerprint_placeholder')">
-        </label>
-        <p v-if="rkpIssueError" role="alert">{{ rkpIssueError }}</p>
-        <p v-if="rkpListBusy" class="rkp-loading" role="status">
-          <MiuixProgressIndicator type="circular" :size="18" />
-          {{ i18n.t('rkp_list_loading') }}
-        </p>
-        <div v-if="rkpIssuedArtifacts.length" class="rkp-issued-list">
-          <article v-for="artifact in rkpIssuedArtifacts" :key="artifact.id" class="rkp-issued-item">
-            <div class="rkp-issued-item__metadata">
-              <strong>{{ formatRkpCreatedAt(artifact.created_at) }}</strong>
-              <span v-for="(subject, index) in artifact.chain_subjects" :key="`${artifact.id}-${index}`">{{ subject }}</span>
-            </div>
-            <MiuixButton :disabled="rkpIssuanceBusy" @click="requestRkpImport(artifact)">
-              {{ i18n.t('rkp_import_button') }}
-            </MiuixButton>
-          </article>
-        </div>
-        <p v-else-if="!rkpListBusy && !rkpIssueError">{{ i18n.t('rkp_issued_empty') }}</p>
+          <label class="rkp-field">
+            <span class="rkp-field__label">{{ i18n.t('rkp_fingerprint') }}</span>
+            <input v-model="rkpFingerprint" :disabled="rkpIssuanceBusy || rkpIssueConfirmOpen"
+              maxlength="1024" spellcheck="false" autocapitalize="none" autocomplete="off"
+              :placeholder="i18n.t('rkp_fingerprint_placeholder')">
+          </label>
+        </section>
+
+        <section class="rkp-section">
+          <header class="rkp-section__header">
+            <h3 class="rkp-section__title">{{ i18n.t('rkp_section_issued') }}</h3>
+            <span v-if="rkpIssuedArtifacts.length" class="rkp-section__badge">{{ rkpIssuedArtifacts.length }}</span>
+          </header>
+          <p v-if="rkpIssueError" class="rkp-alert" role="alert">{{ rkpIssueError }}</p>
+          <p v-if="rkpListBusy" class="rkp-loading" role="status">
+            <MiuixProgressIndicator type="circular" :size="18" />
+            {{ i18n.t('rkp_list_loading') }}
+          </p>
+          <div v-if="rkpIssuedArtifacts.length" class="rkp-issued-list">
+            <article v-for="artifact in rkpIssuedArtifacts" :key="artifact.id" class="rkp-issued-item">
+              <div class="rkp-issued-item__metadata">
+                <strong>{{ formatRkpCreatedAt(artifact.created_at) }}</strong>
+                <span v-for="(subject, index) in artifact.chain_subjects" :key="`${artifact.id}-${index}`">{{ subject }}</span>
+              </div>
+              <div class="rkp-issued-item__actions">
+                <MiuixButton class="rkp-issued-item__action" :disabled="rkpIssuanceBusy" @click="requestRkpImport(artifact)">
+                  {{ i18n.t('rkp_import_button') }}
+                </MiuixButton>
+                <MiuixButton class="rkp-issued-item__action rkp-issued-item__action--danger" :disabled="rkpIssuanceBusy" @click="requestRkpRemove(artifact)">
+                  {{ i18n.t('rkp_remove_button') }}
+                </MiuixButton>
+              </div>
+            </article>
+          </div>
+          <p v-else-if="!rkpListBusy && !rkpIssueError" class="rkp-section__hint">{{ i18n.t('rkp_issued_empty') }}</p>
+        </section>
+
         <div class="confirm-actions">
           <MiuixButton :disabled="rkpIssuanceBusy" @click="refreshRkpIssuedArtifacts">
             {{ i18n.t('rkp_refresh_list') }}
@@ -1133,6 +1228,28 @@ watch(rkpImportConfirmOpen, open => {
           <MiuixButton type="primary" :disabled="rkpIssueBusy" @click="issueRkpKeybox">
             <MiuixProgressIndicator v-if="rkpIssueBusy" type="circular" :size="18" />
             {{ i18n.t('rkp_issue_confirm') }}
+          </MiuixButton>
+        </div>
+      </div>
+    </MiuixDialog>
+    <MiuixDialog
+      :model-value="rkpRemoveConfirmOpen"
+      :title="i18n.t('rkp_remove_confirm_title')"
+      :close-on-click-modal="!rkpRemoveBusy"
+      @update:model-value="value => { if (!rkpRemoveBusy) rkpRemoveConfirmOpen = value }"
+    >
+      <div class="confirm-sheet" :aria-busy="rkpRemoveBusy">
+        <p>{{ i18n.t('rkp_remove_warning') }}</p>
+        <p v-if="pendingRkpRemove">{{ formatRkpCreatedAt(pendingRkpRemove.created_at) }}<br>{{ pendingRkpRemove.chain_subjects.join(' · ') }}</p>
+        <p v-if="rkpIssueError" role="alert">{{ rkpIssueError }}</p>
+        <p v-if="rkpRemoveBusy" role="status">{{ i18n.t('rkp_remove_running') }}</p>
+        <div class="confirm-actions">
+          <MiuixButton :disabled="rkpRemoveBusy" @click="rkpRemoveConfirmOpen = false">
+            {{ i18n.t('functional_button_cancel') }}
+          </MiuixButton>
+          <MiuixButton type="primary" :disabled="rkpRemoveBusy" @click="removeRkpKeybox">
+            <MiuixProgressIndicator v-if="rkpRemoveBusy" type="circular" :size="18" />
+            {{ i18n.t('rkp_remove_confirm') }}
           </MiuixButton>
         </div>
       </div>

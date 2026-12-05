@@ -1,5 +1,6 @@
 use super::*;
 use crate::android::hardware::security::keymint::{KeyParameter::KeyParameter, Tag::Tag};
+use crate::android::security::keystore::KeyAttestationApplicationId::KeyAttestationApplicationId;
 use crate::android::system::keystore2::KeyMetadata::KeyMetadata;
 
 pub(super) use dispatch::can_execute_one_way;
@@ -85,6 +86,36 @@ pub(super) fn precomputed_omk_error_reply(error: &anyhow::Error) -> Status {
     // (error.rs map_binder_status_code/error_to_serialized_error), regardless of
     // the code, so it is normalized to a service-specific SYSTEM_ERROR here.
     Status::new_service_specific_error(ResponseCode::SYSTEM_ERROR.0, None)
+}
+
+/// Whether OMK reports that it never created the requested alias.
+///
+/// A keystore alias is answered by the backend that created the key, and OMK owns
+/// only the keys in its own database. For such a request the reply keystore2
+/// already produced is the truthful one - a real System entry, or the stock "no
+/// such key" answer - so it must stand instead of an OMK error that the caller
+/// cannot interpret and that hides a key created before takeover.
+fn unowned_alias(error: &anyhow::Error) -> bool {
+    error_status(error).is_some_and(|status| {
+        status.exception_code() == ExceptionCode::ServiceSpecific
+            && status.service_specific_error() == ResponseCode::KEY_NOT_FOUND.0
+    })
+}
+
+/// Report an OMK failure, except when OMK simply does not own the alias.
+fn omk_error_or_unowned(
+    method: &str,
+    caller: &CallerInfo,
+    error: &anyhow::Error,
+) -> anyhow::Result<Option<OutboundReply>> {
+    if unowned_alias(error) {
+        debug!(
+            "event=route OMK {} has no key for uid={} pid={}; keeping the System reply",
+            method, caller.uid, caller.pid
+        );
+        return Ok(None);
+    }
+    omk_error_reply_for_method(method, caller, error)
 }
 
 fn omk_error_reply_for_method(
@@ -314,7 +345,7 @@ pub(super) fn build_omk_service_reply(
             let entry = match ipc::with_omk_once(|omk| Ok(omk.r#getKeyEntry(Some(caller), key)?)) {
                 Ok(entry) => entry,
                 Err(error) => {
-                    return omk_error_reply_for_method("getKeyEntry", caller, &error);
+                    return omk_error_or_unowned("getKeyEntry", caller, &error);
                 }
             };
             Ok(Some(build_no_carrier_omk_key_entry_reply(entry, caller)?))
@@ -329,7 +360,7 @@ pub(super) fn build_omk_service_reply(
                 )?)
             }) {
                 Ok(()) => Ok(Some(parcel::build_void_reply()?)),
-                Err(error) => omk_error_reply_for_method("updateSubcomponent", caller, &error),
+                Err(error) => omk_error_or_unowned("updateSubcomponent", caller, &error),
             }
         }
         ParsedServiceRequest::ListEntries { domain, nspace } => {
@@ -343,14 +374,14 @@ pub(super) fn build_omk_service_reply(
                 Ok(omk.r#grant(Some(caller), key, *grantee_uid, *access_vector)?)
             }) {
                 Ok(omk_grant) => omk_grant,
-                Err(error) => return omk_error_reply_for_method("grant", caller, &error),
+                Err(error) => return omk_error_or_unowned("grant", caller, &error),
             };
             Ok(Some(parcel::build_plain_reply(&omk_grant)?))
         }
         ParsedServiceRequest::Ungrant { key, grantee_uid } => {
             match ipc::with_omk_once(|omk| Ok(omk.r#ungrant(Some(caller), key, *grantee_uid)?)) {
                 Ok(()) => Ok(Some(parcel::build_void_reply()?)),
-                Err(error) => omk_error_reply_for_method("ungrant", caller, &error),
+                Err(error) => omk_error_or_unowned("ungrant", caller, &error),
             }
         }
         ParsedServiceRequest::GetNumberOfEntries { domain, nspace } => {
@@ -385,7 +416,7 @@ pub(super) fn build_omk_service_reply(
         ParsedServiceRequest::DeleteKey { key } => {
             match ipc::with_omk_once(|omk| Ok(omk.r#deleteKey(Some(caller), key)?)) {
                 Ok(()) => Ok(Some(parcel::build_void_reply()?)),
-                Err(error) => omk_error_reply_for_method("deleteKey", caller, &error),
+                Err(error) => omk_error_or_unowned("deleteKey", caller, &error),
             }
         }
     }
@@ -480,6 +511,7 @@ pub(super) fn build_omk_security_level_reply(
             flags,
             entropy,
         } => {
+            let attestation_application_id = caller_attestation_application_id(caller, params);
             match generate_key_with_delay(
                 params,
                 config::get().main.attestation_generation_delay_ms,
@@ -492,6 +524,7 @@ pub(super) fn build_omk_security_level_reply(
                         params,
                         *flags,
                         entropy,
+                        attestation_application_id.as_ref(),
                     )
                 },
             ) {
@@ -500,6 +533,7 @@ pub(super) fn build_omk_security_level_reply(
             }
         }
         ParsedSecurityLevelRequest::ImportKey { key, attestation_key, params, flags, key_data } => {
+            let attestation_application_id = caller_attestation_application_id(caller, params);
             match omk_level.r#importKey(
                 Some(caller),
                 key,
@@ -507,6 +541,7 @@ pub(super) fn build_omk_security_level_reply(
                 params,
                 *flags,
                 key_data,
+                attestation_application_id.as_ref(),
             ) {
                 Ok(metadata) => Ok(Some(parcel::build_plain_reply(&metadata)?)),
                 Err(error) => omk_status_reply_for_method("importKey", &pending.caller, &error),
@@ -548,6 +583,23 @@ pub(super) fn build_omk_security_level_reply(
             }
         }
     }
+}
+
+/// Resolve the caller's attestation application id for an attested key creation.
+///
+/// The lookup runs here, inside keystore2, because the AAID provider service is
+/// reachable from this process but not necessarily from the KeyMint process that
+/// performs the attestation. Only requests that actually carry an attestation
+/// challenge pay for the resolution.
+fn caller_attestation_application_id(
+    caller: &CallerInfo,
+    params: &[KeyParameter],
+) -> Option<KeyAttestationApplicationId> {
+    if !params.iter().any(|param| param.tag == Tag::ATTESTATION_CHALLENGE) {
+        return None;
+    }
+    let uid = u32::try_from(caller.uid).ok()?;
+    ipc::resolve_attestation_application_id(uid)
 }
 
 fn generate_key_with_delay(

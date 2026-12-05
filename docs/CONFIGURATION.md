@@ -1439,7 +1439,11 @@ using keys.
 #### `get_key_entry`
 
 Controls retrieval of an existing key entry, including its metadata and the
-handle used for later key operations.
+handle used for later key operations. When OMK has no entry for the requested
+alias it keeps the reply Keystore2 produced, so an alias that belongs to System
+still resolves to the System entry instead of an OMK `KEY_NOT_FOUND`. The
+`update_subcomponent`, `delete_key`, `grant` and `ungrant` switches keep the
+System reply the same way.
 
 #### `update_subcomponent`
 
@@ -1501,7 +1505,10 @@ The embedded WebUI can change `scoop`, install a locally selected keybox,
 synchronize the four `[trust]` patch-level fields from the official Android
 Security Bulletin, restore those fields to `"auto"`, manage the validated PIF
 profile
-fingerprint path. Security-patch sync and restore also manage
+fingerprint path. Bulletin synchronization accepts the English, simplified
+Chinese and traditional Chinese column headings and falls back to the column
+that contains only ISO dates, so a translated heading does not break the
+download. Security-patch sync and restore also manage
 the two global runtime properties and the defaults snapshot described above.
 Persistent native save paths validate the complete candidate before writing and
 use atomic replacement. Successful saves enter the applicable watcher hot-reload
@@ -1619,6 +1626,26 @@ array, preserving existing assignments). Encoded management commands are
 bounded to 120 KiB. Master state, identity creation and app saves
 are independent changes serialized with the private directory lock.
 
+## Resetting an app's key material
+
+Tools > app profile > **Reset key material** deletes the System-side entries the
+selected app owns, then the app's next start recreates them on whichever backend
+answers it. Use it when an app moved into `scoop` after it had already created an
+attestation or wrapping key: OMK answers only its own aliases, so that app
+otherwise reports `Key not found` on every start and never repairs itself.
+
+The command runs as the app's own UID (`--webui-purge-app-keys <uid>
+--confirm-purge`), so keystore2 applies the app's normal ownership checks; no
+privileged bypass exists. Deletion is irreversible and the old keys' wrapped data
+cannot be decrypted afterwards, so the confirmation names the app and the action
+is never part of a bulk operation. Data encrypted by the deleted keys, including
+logins bound to them, must be re-established by the app.
+
+The Home card reports the earliest certificate expiry across the installed
+Keybox, because a chain stops verifying at its first expired certificate. A
+Keybox with 14 days or less is shown as an error so a locally issued RKP chain
+does not fail silently.
+
 ## Local RKP Keybox issuance
 
 **Issue local RKP Keybox** is separate from **Fix RKP**. It generates a
@@ -1677,7 +1704,9 @@ removed after the request. Opening the list creates no state and returns only
 an opaque ID, Unix creation timestamp and certificate subjects, never XML,
 private keys, CSR contents or device identifiers.
 
-Issuance does not change the active Keybox. **Import** requires another
+Issuance does not change the active Keybox. **Delete** removes one staged
+result directory by ID after a confirmation and never touches the installed
+Keybox. **Import** requires another
 confirmation, revalidates the stored chain, and uses the existing local
 Keybox installation path. Its replacement/hot-reload and existing-key
 semantics are the same as ordinary local import. Expired results can still be

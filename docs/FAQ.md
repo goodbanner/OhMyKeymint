@@ -500,13 +500,21 @@ as an automatic repair; those operations can destroy other required inputs.
 ### Why did an app lose a key after I added it to or removed it from `scoop`?
 
 Normal System keys and OMK keys are kept separately. Moving an app between the
-two services does not copy its existing keys. The app may then report a missing key,
-fail to decrypt data, or ask to register again.
+two services does not copy its existing keys. A key lookup, update, delete or
+grant that OMK never created keeps the System answer, so a key the app made
+before takeover stays usable through System; a key that OMK created is not
+available after the app is routed back to System. Either way an app that already
+set itself up can still report a missing key, fail to decrypt data, or ask to
+register again. Keeping the System answer for aliases OMK never created is a
+deliberate compatibility choice for keys made before takeover; it is not a bug
+report candidate on its own.
 
 Choose the app's routing before signing in or setting it up, then keep that
 choice stable. If it has already changed, use the app's own sign-out, reset, or
 re-registration process. Be aware that clearing app data can remove local
-information.
+information. A failure that persists after the switch means the app's stored
+data was encrypted with a key the answering backend does not hold; reset the app
+through its own flow.
 
 ## Troubleshooting
 
@@ -546,6 +554,19 @@ failed, or the active keybox was missing, invalid, expired, or revoked.
 Confirm the app's package, routing log, and keybox log from the same test. OMK
 cannot restore factory hardware provisioning if the device's real TEE is
 actually damaged.
+
+### Why does creating an attested key fail with `GET_ATTESTATION_APPLICATION_ID_FAILED`?
+
+That code means OMK could not build the attestation application ID for the
+calling app. The ID names the caller's packages, versions, and signing
+certificate digests, so an attested key cannot be issued without it.
+
+The injector resolves the ID inside keystore2 and passes it to KeyMint with the
+key creation request, so the lookup uses keystore2's privileges instead of
+KeyMint's. The error is retryable: an app that retries later succeeds once
+package information is available again. Persistent failures affect only key
+creation that requests an attestation challenge, and the injector log records
+the failing caller UID.
 
 ### Why does an app work outside `scoop` but fail inside it?
 
@@ -628,6 +649,15 @@ fingerprint-only tokens. Password and mixed token types still require
 verification; tokens mirrored after System ingestion use a separate path.
 Set the switch explicitly to `false` when System KeyMint can verify the
 device's tokens, to retain that verification boundary for direct calls.
+
+### Why does an app fail with `Key not found … Trying to get an attestation key`?
+
+An app that supplies its own attestation key can only use one the answering
+backend created. When the app was routed to OMK after it had already made that
+key through System, OMK cannot sign with it and the key generation fails. Recreate
+the app's attestation key — usually by clearing the app's key material or
+reinstalling it — and the next attempt creates one under OMK. Ordinary app keys
+are unaffected: a lookup for an alias OMK never created keeps the System answer.
 
 ### Why do logs show `KEY_NOT_FOUND`, RSA errors, or repeated failures?
 

@@ -75,7 +75,6 @@ jobs:
           fi
 
           git fetch --force --tags origin
-          version_code=$(git rev-list --count "$tag_name")
 
           write_output() {
             local name="$1"
@@ -91,7 +90,6 @@ jobs:
 
           write_output "tag_name" "$tag_name"
           write_output "release_zip_url" "$release_zip_url"
-          write_output "version_code" "$version_code"
           write_output "source_release_json" "$RELEASE_JSON"
           write_output "asset_dir" "$ASSET_DIR"
 
@@ -116,6 +114,48 @@ jobs:
               fi
             fi
           done
+
+          version_code=$(PYTHONDONTWRITEBYTECODE=1 python3 - "$tag_name" "$RELEASE_JSON" "$ASSET_DIR" <<'PY'
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+          import tempfile
+          import zipfile
+
+          from build import get_module_version_from_cargo_toml
+
+          tag_name = sys.argv[1]
+          with tempfile.TemporaryDirectory() as temp_dir:
+              cargo_path = Path(temp_dir) / "Cargo.toml"
+              cargo_path.write_bytes(subprocess.check_output([
+                  "git", "show", f"refs/tags/{tag_name}:Cargo.toml",
+              ]))
+              version, count, commit = get_module_version_from_cargo_toml(cargo_path)
+          if tag_name != f"v{version}-{count}-{commit}":
+              raise ValueError("Release tag does not match tagged upstream metadata")
+          release = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+          assets = [
+              asset for asset in release["assets"]
+              if "release" in asset["name"] and asset["name"].endswith(".zip")
+              and asset.get("state") == "uploaded"
+          ]
+          if len(assets) != 1:
+              raise ValueError("Expected exactly one uploaded release ZIP")
+          with zipfile.ZipFile(Path(sys.argv[3]) / assets[0]["name"]) as archive:
+              properties = dict(
+                  line.split("=", 1)
+                  for line in archive.read("module.prop").decode("utf-8").splitlines()
+                  if "=" in line
+              )
+          if properties.get("version") != f"{version} ({count}-{commit}-release)":
+              raise ValueError("Release ZIP version does not match tagged upstream metadata")
+          if properties.get("versionCode") != count:
+              raise ValueError("Release ZIP versionCode does not match tagged upstream metadata")
+          print(count)
+          PY
+          )
+          write_output "version_code" "$version_code"
 
       - name: Checkout changelog branch
         uses: actions/checkout@v7

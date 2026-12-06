@@ -16,9 +16,10 @@
 
 use super::*;
 use crate::android::hardware::security::keymint::{
-    Algorithm::Algorithm, EcCurve::EcCurve, HardwareAuthenticatorType::HardwareAuthenticatorType,
+    Algorithm::Algorithm, BlockMode::BlockMode, EcCurve::EcCurve,
+    HardwareAuthenticatorType::HardwareAuthenticatorType,
     KeyParameter::KeyParameter as KmKeyParameter, KeyParameterValue::KeyParameterValue,
-    SecurityLevel::SecurityLevel, Tag::Tag,
+    KeyPurpose::KeyPurpose, SecurityLevel::SecurityLevel, Tag::Tag,
 };
 use anyhow::Result;
 use kmr_wire::keymint::{KeyParam, MlDsaVariant};
@@ -295,6 +296,25 @@ fn invalid_enum_values_use_upstream_error_codes() {
     for (error, expected) in cases {
         assert_eq!(key_parameter_conversion_error_code(error), expected);
     }
+}
+
+#[test]
+fn operation_parameters_drop_only_unrepresentable_enum_values() {
+    let params = [
+        KmKeyParameter {
+            tag: Tag::PURPOSE,
+            value: KeyParameterValue::KeyPurpose(KeyPurpose::SIGN),
+        },
+        KmKeyParameter {
+            tag: Tag::BLOCK_MODE,
+            value: KeyParameterValue::BlockMode(BlockMode(0x7FFF_FFFF)),
+        },
+        KmKeyParameter { tag: Tag::EC_CURVE, value: KeyParameterValue::EcCurve(EcCurve(1)) },
+    ];
+    let kept = drop_unrepresentable_operation_parameters(&params, KeyMintDevice::KEY_MINT_V5);
+    assert_eq!(kept.len(), 2);
+    assert_eq!(kept[0].tag, Tag::PURPOSE);
+    assert_eq!(kept[1].tag, Tag::EC_CURVE);
 }
 
 #[test]

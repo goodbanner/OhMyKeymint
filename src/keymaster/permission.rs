@@ -360,6 +360,7 @@ fn check_grant_permission_raw(
     caller_ctx: &CStr,
     access_vec: KeyPermSet,
     key: &KeyDescriptor,
+    require_selinux_grant: bool,
 ) -> anyhow::Result<()> {
     let target_context = match key.domain {
         Domain::APP => {
@@ -375,8 +376,10 @@ fn check_grant_permission_raw(
         _ => return Err(KsError::sys()).context(format!("Cannot grant {:?}.", key.domain)),
     };
 
-    selinux::check_permission(caller_ctx, &target_context, KeyPerm::Grant)
-        .context("Grant permission is required when granting.")?;
+    if require_selinux_grant {
+        selinux::check_permission(caller_ctx, &target_context, KeyPerm::Grant)
+            .context("Grant permission is required when granting.")?;
+    }
 
     if access_vec.includes(KeyPerm::Grant) {
         return Err(selinux::Error::perm()).context("Grant permission cannot be granted.");
@@ -518,14 +521,22 @@ pub fn check_grant_permission(
         .flatten()
         .ok_or_else(KsError::sys)
         .context("caller SID unavailable for grant permission check")?;
-    check_grant_permission_raw(AppUid(caller.uid as u32 as i64), sid.as_c_str(), access_vec, key)
+    check_grant_permission_raw(
+        AppUid(caller.uid as u32 as i64),
+        sid.as_c_str(),
+        access_vec,
+        key,
+        true,
+    )
 }
 
 /// Grants `key` to `grantee_uid`.
 ///
-/// A self grant of an owned `APP`-domain key cannot add access, so it skips the SELinux `grant`
-/// and access-vector checks and only keeps the rule that the `GRANT` permission itself is never
-/// grantable. Every other grant keeps the AOSP permission model unchanged.
+/// A self grant of an owned `APP`-domain key cannot extend anybody's access, so it skips only the
+/// SELinux `grant` permission check that vendor policies may not declare for application
+/// domains. The rule that the `GRANT` permission itself is never grantable and the per-permission
+/// access-vector checks stay in force, so a grant still fails for a caller that does not hold the
+/// permissions it hands out. Every other grant keeps the AOSP permission model unchanged.
 pub fn check_grant_permission_for_grantee(
     access_vec: KeyPermSet,
     key: &KeyDescriptor,
@@ -533,13 +544,20 @@ pub fn check_grant_permission_for_grantee(
     caller: Option<&CallerInfo>,
 ) -> anyhow::Result<()> {
     let caller = resolve_caller_info(caller);
-    if is_self_grant_of_owned_app_key(AppUid(caller.uid as u32 as i64), grantee_uid, key) {
-        if access_vec.includes(KeyPerm::Grant) {
-            return Err(selinux::Error::perm()).context("Grant permission cannot be granted.");
-        }
-        return Ok(());
-    }
-    check_grant_permission(access_vec, key, Some(&caller))
+    let require_selinux_grant =
+        !is_self_grant_of_owned_app_key(AppUid(caller.uid as u32 as i64), grantee_uid, key);
+    let sid = (!caller.sid.is_empty())
+        .then(|| CString::new(caller.sid.as_str()).ok())
+        .flatten()
+        .ok_or_else(KsError::sys)
+        .context("caller SID unavailable for grant permission check")?;
+    check_grant_permission_raw(
+        AppUid(caller.uid as u32 as i64),
+        sid.as_c_str(),
+        access_vec,
+        key,
+        require_selinux_grant,
+    )
 }
 
 pub fn check_key_permission(
@@ -818,16 +836,15 @@ mod tests {
     }
 
     #[test]
-    fn self_grant_of_an_owned_app_key_skips_the_selinux_grant_permission() {
+    fn self_grant_of_an_owned_app_key_still_checks_the_grant_access_vector() {
         let key = app_key("self-grant");
-        // An empty SID cannot reach the SELinux backend, so success here proves the self grant
-        // returned before any permission lookup.
+        // The caller's SID does not resolve, so reaching the access-vector loop fails; a shortcut
+        // that returned before the loop would have reported success here.
         let caller = CallerInfo { uid: 10_123, pid: 42, sid: String::new() };
         let vector = key_perm_set![KeyPerm::Use, KeyPerm::GetInfo];
 
-        assert!(
-            check_grant_permission_for_grantee(vector, &key, AppUid(10_123), Some(&caller)).is_ok()
-        );
+        assert!(check_grant_permission_for_grantee(vector, &key, AppUid(10_123), Some(&caller))
+            .is_err());
 
         // Any other grantee keeps the AOSP permission model.
         assert!(check_grant_permission_for_grantee(vector, &key, AppUid(10_124), Some(&caller))

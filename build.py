@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -97,25 +98,22 @@ def run(cmd: list[str], *, env: dict[str, str] | None = None) -> None:
         raise RuntimeError(f"command failed: {' '.join(cmd)}")
 
 
-def get_version_from_cargo_toml() -> str:
-    with (REPO_ROOT / "Cargo.toml").open("r", encoding="utf-8") as fh:
+def get_module_version_from_cargo_toml(
+    cargo_toml_path: Path | None = None,
+) -> tuple[str, str, str]:
+    if cargo_toml_path is None:
+        cargo_toml_path = REPO_ROOT / "Cargo.toml"
+    with cargo_toml_path.open("r", encoding="utf-8") as fh:
         cargo_toml = toml.loads(fh.read())
-    return cargo_toml["package"]["version"]
-
-
-def get_git_commit_count() -> str:
-    result = subprocess.run(
-        ["git", "rev-list", "--count", "HEAD"],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
+    package = cargo_toml["package"]
+    version = package["version"]
+    release_tag = package["metadata"]["upstream"]["release-tag"]
+    match = re.fullmatch(
+        rf"v{re.escape(version)}-([1-9][0-9]*)-([0-9a-f]{{7}})", release_tag
     )
-    if result.returncode != 0:
-        raise RuntimeError("Failed to get git commit count")
-    git_count = result.stdout.strip()
-    if not git_count.isdigit():
-        raise ValueError(f"Git commit count must be numeric only, got: {git_count}")
-    return git_count
+    if match is None:
+        raise ValueError(f"Upstream release tag does not match package version: {release_tag}")
+    return version, match.group(1), match.group(2)
 
 
 def get_git_commit_hash() -> str:
@@ -368,6 +366,7 @@ def modify_module_prop(
     content = module_prop_path.read_text(encoding="utf-8")
     content = content.replace("${versionName}", version_name)
     content = content.replace("${versionCode}", git_count)
+    content = content.replace("${sourceCommit}", get_git_commit_hash())
     write_text_lf(module_prop_path, content)
     print(f"Updated module.prop: versionName={version_name}, versionCode={git_count}")
 
@@ -559,12 +558,11 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    version = get_version_from_cargo_toml()
-    git_count = get_git_commit_count()
-    git_hash = get_git_commit_hash()
+    version, git_count, git_hash = get_module_version_from_cargo_toml()
     selected_abis = args.abis or ["arm64-v8a"]
 
-    print(f"Building OhMyKeymint version {version} (commit {git_count}, hash {git_hash})")
+    print(f"Building OhMyKeymint upstream release {version} ({git_count}-{git_hash})")
+    print(f"Source checkout: {get_git_commit_hash()}")
     print(f"Build mode: {'Release' if args.release else 'Debug'}")
     print(f"Target ABIs: {', '.join(selected_abis)}")
 

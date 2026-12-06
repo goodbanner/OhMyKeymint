@@ -38,23 +38,42 @@ ports.
 
 ## Current baseline
 
-As of 2026-12-05, commit `18ef25c`:
+The synchronized upstream baseline is pinned to `63f2201`:
 
 | | Repository | HEAD |
 |---|---|---|
-| upstream | `ITxiao6666/CustomMyKeymint` | `f7abd55` |
-| target | `goodbanner/OhMyKeymint` | `18ef25c` |
+| upstream | `ITxiao6666/CustomMyKeymint` | `63f2201d337110fbe8f6f8b1a74f93bc9d525f08` |
+| target | `goodbanner/OhMyKeymint` | `master`, preserving the target-specific differences listed above |
 
-Both worktrees are clean and track their remotes. The earlier range
-`a6afaa5..f7abd55` is fully ported; do not re-apply it. The next port uses
-`f7abd55..<new upstream HEAD>` and applies only the increment.
+The next port uses `63f2201..<new upstream HEAD>` and applies only that
+increment. Record the current target HEAD and worktree status at the start of
+each port; a baseline entry does not establish that a local checkout is clean.
 
-Local checkouts used for the port:
-`/root/projects/omk-compare/custom` and
-`/root/projects/omk-compare/ohmykeymint` (both unshallowed).
+Use the available upstream and target checkouts. When there is no local Rust
+toolchain or Android NDK, use GitHub Actions for Android validation; host builds
+alone are insufficient.
 
-There is no local Rust toolchain or Android NDK. Rust changes are validated by
-GitHub Actions, not by host builds.
+## Module release identity
+
+`Cargo.toml` stores the synchronized upstream tag in
+`package.metadata.upstream.release-tag`. The packaging script derives the module
+version and versionCode from that tag rather than the fork's commit count.
+The tag's version must match `package.version`; invalid metadata stops the build.
+The current tag is `v1.4.6-290-63f2201`, giving release module version
+`1.4.6 (290-63f2201-release)` and versionCode `290`. Debug packages use the same
+identity with the `debug` suffix.
+
+Keep the upstream tag name when tagging a synchronized target commit. Its hash
+suffix identifies the upstream baseline; the target tag points to the target
+commit containing the retained customizations. `module.prop` records the actual
+target checkout hash separately in `sourceCommit`, including a `-dirty` suffix
+when the packaging worktree has changes. Module ID and OMK branding are retained.
+Update the metadata and package version together when advancing upstream.
+CI checks module fields and, for a tag build, the pushed tag name before upload.
+The release metadata workflow reads the tagged `Cargo.toml` through the same
+version helper and verifies the downloaded release ZIP's version and versionCode
+before generating `update.json`. It does not use the current branch's commit
+count or release pin when publishing or editing a release.
 
 ## Procedure
 
@@ -62,8 +81,8 @@ GitHub Actions, not by host builds.
    record both HEADs. Refetch/reset only with the owner's approval.
 2. **Enumerate the increment.**
    ```sh
-   git -C /root/projects/omk-compare/custom log --oneline f7abd55..HEAD
-   git -C /root/projects/omk-compare/custom diff --stat f7abd55..HEAD
+   git -C "$UPSTREAM_CHECKOUT" log --oneline 63f2201..HEAD
+   git -C "$UPSTREAM_CHECKOUT" diff --stat 63f2201..HEAD
    ```
    Read each commit diff in full before touching the target.
 3. **Classify every hunk:** `PORT`, `SKIP-SOTER`, `SKIP-BRAND`,
@@ -89,10 +108,13 @@ GitHub Actions, not by host builds.
 7. **Rust gate.** If a toolchain is available, run `cargo fmt --all -- --check`,
    `cargo clippy --target aarch64-linux-android --workspace --all-targets -- -D warnings`,
    and `cargo test --target aarch64-linux-android --workspace --no-run`.
-   Otherwise let CI do it and say the device gate was not run.
+   The existing CI lint job also compiles workspace tests for this Android
+   target. Compilation does not execute the tests. Run the generated binaries
+   on an authorized Android device when available; otherwise report that the
+   device gate was not run.
 8. **Commit and push.** Stage `NOTICE.txt` with the change. A PAT is needed for
-   push/CI; keep it in a temporary 600-mode file and never in chat or memory.
-   Re-request it from the owner if the old file is stale.
+   authenticated push/CI; keep credentials ephemeral and out of repository
+   files, command output, documentation, and memory.
 9. **CI.** A push to `master` triggers the four jobs (`build-boringssl`, `lint`,
    `debug`, `release`). Query runs with `?per_page=N`, not `?head_sha=`.
    Fetch job logs and strip BOM/ANSI before grepping; error lines begin with an

@@ -492,6 +492,38 @@ impl HardwareAuthToken {
     }
 }
 
+/// Drops operation parameters whose enum value the software TA does not know.
+///
+/// A hardware KeyMint accepts an out-of-range enum at `begin` and only fails when
+/// the value is used, while this TA validates eagerly and answers
+/// `UNSUPPORTED_*_MODE`/`*_ALGORITHM` at creation time. The difference is
+/// observable from an application that probes `createOperation` directly, so
+/// operation parameters are filtered to what the TA can represent; the call then
+/// behaves like the hardware and a bogus value only affects later use.
+pub fn drop_unrepresentable_operation_parameters(
+    params: &[KmKeyParameter],
+    km_dev_version: i32,
+) -> Vec<KmKeyParameter> {
+    params
+        .iter()
+        .filter(|param| match (*param).clone().to_km_optional(km_dev_version) {
+            Ok(Some(_)) => true,
+            Ok(None) => true,
+            // Any other rejection is a tag/value pairing the TA rejects for a
+            // reason unrelated to representation; keep it so the error stands.
+            Err(_) => !matches!(
+                param.value,
+                KeyParameterValue::BlockMode(_)
+                    | KeyParameterValue::Digest(_)
+                    | KeyParameterValue::PaddingMode(_)
+                    | KeyParameterValue::Algorithm(_)
+                    | KeyParameterValue::EcCurve(_)
+            ),
+        })
+        .cloned()
+        .collect()
+}
+
 impl KmKeyParameter {
     pub fn to_km(self) -> Result<KeyParam> {
         self.to_km_optional(KeyMintDevice::KEY_MINT_V5)

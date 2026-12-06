@@ -4,6 +4,9 @@ version = "1.4.6"
 edition = "2021"
 license-file = "LICENSE.md"
 
+[package.metadata.upstream]
+release-tag = "v1.4.6-290-63f2201"
+
 [[bin]]
 name = "keymint"
 path = "src/main.rs"

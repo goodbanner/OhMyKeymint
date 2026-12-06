@@ -950,6 +950,15 @@ This controls the 32-byte verified-boot hash:
 - `"random"` generates a new value whenever keymint starts; or
 - a 64-character hexadecimal string pins an exact value.
 
+During `post-fs-data`, an exact hexadecimal `[trust].vb_hash` is also replayed
+into `ro.boot.vbmeta.digest` before framework startup. The early replay accepts
+hexadecimal strings of at least 32 characters; the KeyMint setting above still
+requires 64 characters for a 32-byte hash. `"auto"`, `"random"`, empty values,
+and malformed values are skipped. The script uses an available KernelSU,
+Magisk, or APatch `resetprop`, skips a write when the property already matches,
+and warns if a readable property does not match after the write. This early
+property replay takes effect on boot; restarting keymint alone does not run it.
+
 Restart keymint after a normal change, and reboot the whole device when
 returning from `"random"` to `"auto"`. This field is not stored in the public-key
 snapshot: automatic source discovery runs at startup until a fallback is pinned

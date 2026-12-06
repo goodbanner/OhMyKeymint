@@ -143,6 +143,9 @@ jobs:
     - name: Check Clippy
       run: cargo clippy --target aarch64-linux-android --workspace --all-targets -- -D warnings
 
+    - name: Compile Android workspace tests
+      run: cargo test --target aarch64-linux-android --workspace --no-run
+
     - name: Check dependencies
       run: cargo deny --workspace check
 
@@ -255,6 +258,28 @@ jobs:
         python build.py --${{ matrix.build-type }}
         name=`ls target/OhMyKeymint-* | awk -F '(/|.zip)' '{print $2}'` && echo "releaseName=$name" >> $GITHUB_OUTPUT
         unzip target/OhMyKeymint-*.zip -d module-${{ matrix.build-type }}
+
+    - name: Verify upstream module version
+      run: |
+        python - <<'PY'
+        import os
+        from pathlib import Path
+        import subprocess
+        import build
+
+        version, count, commit = build.get_module_version_from_cargo_toml()
+        tag = f"v{version}-{count}-{commit}"
+        if os.environ["GITHUB_REF_TYPE"] == "tag" and os.environ["GITHUB_REF_NAME"] != tag:
+            raise SystemExit(f"Release tag must match {tag}")
+        props = dict(line.split("=", 1) for line in Path("module-${{ matrix.build-type }}/module.prop").read_text().splitlines() if "=" in line)
+        expected = f"{version} ({count}-{commit}-${{ matrix.build-type }})"
+        if props.get("version") != expected or props.get("versionCode") != count:
+            raise SystemExit(f"Module version must match upstream: {expected}, versionCode={count}")
+        source = subprocess.check_output(["git", "rev-parse", "--short=7", "HEAD"], text=True).strip()
+        if props.get("sourceCommit", "").removesuffix("-dirty") != source:
+            raise SystemExit("Module sourceCommit does not match this checkout")
+        print(f"Verified {tag}: {expected}, versionCode={count}, sourceCommit={props['sourceCommit']}")
+        PY
 
     - name: Upload build artifacts
       uses: actions/upload-artifact@v7

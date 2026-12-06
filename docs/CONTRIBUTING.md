@@ -122,7 +122,13 @@ python scripts/setup_cargo_config.py --ndk-root <ANDROID_NDK_ROOT> --api-level 2
 python build.py --debug
 ```
 
-Release packages use the identity order `OhMyKeymint-<version>-<commit count>-<short commit hash>-release.zip` for the default arm64 build; the packaged `module.prop` shows the same identity in parentheses. A `-dirty` suffix is included when the source worktree has uncommitted changes.
+Release packages use the identity order
+`OhMyKeymint-<version>-<upstream count>-<upstream short hash>-release.zip` for the
+default arm64 build. The tuple comes from `package.metadata.upstream.release-tag`
+in `Cargo.toml`; the packaged `module.prop` shows the same identity in parentheses
+and uses the upstream count as `versionCode`. The actual source checkout hash is
+recorded separately in `sourceCommit`, with a `-dirty` suffix when the worktree
+has uncommitted changes.
 
 Module archives use standard ZIP Deflate at compression level 9 and retain
 per-file SHA-256 verification. Native release binaries keep speed-oriented
@@ -139,6 +145,8 @@ filesystems retain the regular SQLite commit path. The database retains
 Generate KernelSU `changelog.md` and `update.json` with
 `scripts/update_release_metadata.py --release-json <GitHub-release.json>
 --version-code <packaged-versionCode> --output-dir <metadata-checkout>`.
+The release workflow derives that code from the tagged `Cargo.toml` and verifies
+the downloaded release ZIP's version fields before publishing update metadata.
 The generator writes UTF-8 without a BOM and uses LF newlines. When passing
 these files to Git from Python, use byte input (for example, `read_bytes()`)
 or explicitly set `encoding="utf-8"`; host-locale subprocess text encoding

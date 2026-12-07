@@ -96,6 +96,18 @@ jobs:
       with:
         submodules: recursive
 
+    - name: Cache pinned bridge downloads
+      uses: actions/cache@v6
+      with:
+        path: |
+          target/engineer-deps/*.tar.gz
+          target/engineer-deps/*.aar
+          target/engineer-deps/LLVM-LICENSE-7f0a601b.txt
+        key: ${{ runner.os }}-engineer-deps-${{ hashFiles('scripts/build_engineer_bridge.py') }}
+
+    - name: Check bridge dependency downloads
+      run: python3 -B -m unittest discover -s scripts -p 'test_build_engineer_bridge.py' -v
+
     - name: Install Rust toolchain
       uses: actions-rust-lang/setup-rust-toolchain@v1
       with:
@@ -166,6 +178,15 @@ jobs:
       with:
         submodules: recursive
         fetch-depth: 0
+
+    - name: Cache pinned bridge downloads
+      uses: actions/cache@v6
+      with:
+        path: |
+          target/engineer-deps/*.tar.gz
+          target/engineer-deps/*.aar
+          target/engineer-deps/LLVM-LICENSE-7f0a601b.txt
+        key: ${{ runner.os }}-engineer-deps-${{ hashFiles('scripts/build_engineer_bridge.py') }}
 
     - name: Install pnpm
       uses: pnpm/action-setup@v4

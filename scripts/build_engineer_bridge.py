@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from email.utils import parsedate_to_datetime
 import hashlib
 import io
 import os
@@ -9,6 +10,8 @@ from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import tarfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -29,7 +32,30 @@ DOBBY_HASH = "251f48ae21686d7f69276c50644ca345f450e45110057437f7d76bb14cddf3a1"
 def download(name: str, url: str, digest: str) -> bytes:
     CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / name
-    raw = path.read_bytes() if path.is_file() else urllib.request.urlopen(url, timeout=60).read()
+    if path.is_file():
+        raw = path.read_bytes()
+    else:
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(url, timeout=60) as response:
+                    raw = response.read()
+                break
+            except urllib.error.HTTPError as error:
+                if error.code != 429 or attempt == 3:
+                    raise
+                delay = 5 * 2 ** attempt
+                retry_after = error.headers.get("Retry-After", "")
+                try:
+                    delay = max(delay, int(retry_after))
+                except ValueError:
+                    try:
+                        delay = max(delay, parsedate_to_datetime(retry_after).timestamp() - time.time())
+                    except (TypeError, ValueError, OverflowError):
+                        pass
+                if delay > 60:
+                    raise
+                print(f"Dependency download rate limited: {name}; retrying in {delay:g}s", flush=True)
+                time.sleep(delay)
     if hashlib.sha256(raw).hexdigest() != digest:
         raise ValueError(f"Dependency digest mismatch: {name}")
     if not path.exists():

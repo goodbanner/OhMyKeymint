@@ -726,7 +726,10 @@ still decide whether a request reaches OMK.
 
 The existing privileged helper lazily starts one foreground collector. It polls
 approximately once per second using the stable Binder dump interface; activity
-records take precedence over window focus. Results expire after three seconds
+records take precedence over window focus. The system-wide `ResumedActivity`
+summary takes precedence over individual task and display records. If the summary
+is absent, legacy activity records must identify one unambiguous foreground app.
+Results expire after three seconds
 measured from capture start against boot time, including suspend. Unknown users,
 ambiguous records, denied dumps and unavailable or expired observations select
 the primary material. The initial request can arrive before the first snapshot;

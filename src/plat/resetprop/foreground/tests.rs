@@ -80,6 +80,59 @@ fn top_record_has_precedence_and_distinct_top_records_are_ambiguous() {
 }
 
 #[test]
+fn global_resumed_summary_selects_focus_across_tasks_and_displays() {
+    let tasks = format!(
+        "Display #0 (activities from top to bottom):\n{}\n{}\n\
+         Display #10000 (activities from top to bottom):\n{}",
+        activity(0, DUCK_PACKAGE),
+        activity(0, "com.dshbox.app"),
+        activity(0, "mark.via")
+    );
+    assert_eq!(parse_activity(&tasks), Observation::Unknown);
+    for (user, package) in [(0, DUCK_PACKAGE), (10, DUCK_PACKAGE), (0, "com.dshbox.app")] {
+        let summary =
+            activity(user, package).replacen("topResumedActivity=", "ResumedActivity: ", 1);
+        assert_eq!(
+            parse_activity(&format!("{tasks}\n  {summary}")),
+            Observation::Known(Foreground { user, package: package.to_string() })
+        );
+    }
+}
+
+#[test]
+fn background_duck_task_does_not_override_global_focus() {
+    let duck = activity(0, DUCK_PACKAGE);
+    let focused = "ResumedActivity: ActivityRecord{def u0 com.other.app/.Main t9}";
+    assert_eq!(
+        parse_activity(&format!("{duck}\n{focused}")),
+        Observation::Known(Foreground { user: 0, package: "com.other.app".into() })
+    );
+}
+
+#[test]
+fn invalid_global_summary_never_falls_back_to_task_records() {
+    let duck = activity(0, DUCK_PACKAGE);
+    for summary in [
+        "ResumedActivity: null".to_string(),
+        format!("ResumedActivity: ActivityRecord{{abc {DUCK_PACKAGE}/.Main t7}}"),
+        format!(
+            "ResumedActivity: ActivityRecord{{abc u0 {DUCK_PACKAGE}/.Main t7}}\n\
+             ResumedActivity: ActivityRecord{{def u10 {DUCK_PACKAGE}/.Main t8}}"
+        ),
+        format!(
+            "ResumedActivity: ActivityRecord{{abc u0 {DUCK_PACKAGE}/.Main t7}}\n\
+             ResumedActivity: ActivityRecord{{def u0 com.other.app/.Main t8}}"
+        ),
+    ] {
+        assert_eq!(
+            parse_activity(&format!("{duck}\n{summary}")),
+            Observation::Unknown,
+            "{summary}"
+        );
+    }
+}
+
+#[test]
 fn window_focus_requires_one_unambiguous_identity() {
     let text = format!(
         "mCurrentFocus=Window{{abc u10 {DUCK_PACKAGE}/.Main}}\n\

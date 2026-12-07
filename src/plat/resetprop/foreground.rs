@@ -177,6 +177,12 @@ fn read_dump(mut reader: UnixStream) -> Result<String> {
 }
 
 fn parse_activity(text: &str) -> Observation {
+    // ActivityTaskManager's summary is system-wide. Task-local top records may
+    // describe multiple resumed tasks or displays, including background apps.
+    let resumed = parse_fields(text, &["ResumedActivity"]);
+    if resumed != Observation::Missing {
+        return resumed;
+    }
     let top = parse_fields(text, &["topResumedActivity", "mTopResumedActivity"]);
     if top != Observation::Missing {
         return top;

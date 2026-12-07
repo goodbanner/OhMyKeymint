@@ -2,13 +2,25 @@
 //!
 //! A real Soter TA mints the device identifier inside the vendor firmware and exports its
 //! hexadecimal spelling as `cpu_id`. The host has nothing to read it from, so both are
-//! reconstructed from the unit serial: a fixed value would be one fingerprint shared by every
-//! install that reaches it. `cpu_id` and `getDeviceId` must always describe the same 16 bytes —
-//! a live TA reports the same unit identity through both channels.
+//! taken from the companion's public local-identity snapshot when available, otherwise
+//! reconstructed from the unit serial. `cpu_id` and `getDeviceId` always describe the same
+//! 16/18 bytes. Borrowing a CPU-ID does not borrow that identity's private signing material.
 
 use std::ffi::{CString, c_char, c_void};
 use std::io::Read;
 use std::sync::OnceLock;
+
+static IDENTITY_CPU_ID: OnceLock<Option<String>> = OnceLock::new();
+
+/// Freeze the validated companion value before hook installation or any identifier lookup.
+pub(crate) fn configure(cpu_id: Option<String>) -> std::io::Result<()> {
+    IDENTITY_CPU_ID.set(cpu_id).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Soter Beta identity is already frozen",
+        )
+    })
+}
 
 /// Longest property value Android reports, including the terminating NUL.
 const PROPERTY_VALUE_MAX: usize = 92;
@@ -111,22 +123,26 @@ fn identifier_material(label: &str) -> Vec<u8> {
     material
 }
 
-/// The 16-byte device identifier `getDeviceId` reports, cached for the process lifetime.
+fn decode_cpu_id(cpu_id: &str) -> Vec<u8> {
+    cpu_id
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| (nibble(pair[0]) << 4) | nibble(pair[1]))
+        .collect()
+}
+
+/// The 16/18-byte device identifier, cached from the same value as `cpu_id`.
 pub(crate) fn device_blob() -> &'static [u8] {
     static BLOB: OnceLock<Vec<u8>> = OnceLock::new();
-    BLOB.get_or_init(|| {
-        hex_fingerprint32(&identifier_material("device id"))
-            .as_bytes()
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| (nibble(pair[0]) << 4) | nibble(pair[1]))
-            .collect()
+    BLOB.get_or_init(|| match IDENTITY_CPU_ID.get_or_init(|| None).as_deref() {
+        Some(cpu_id) => decode_cpu_id(cpu_id),
+        None => decode_cpu_id(&hex_fingerprint32(&identifier_material("device id"))),
     })
 }
 
-/// The `cpu_id` a real TA would export for this unit: the hexadecimal spelling of the same 16
-/// bytes `getDeviceId` reports, cached for the process lifetime.
+/// The hexadecimal spelling of the same 16/18 bytes `getDeviceId` reports.
 pub(crate) fn cpu_id() -> &'static str {
     static CPU_ID: OnceLock<String> = OnceLock::new();
     CPU_ID.get_or_init(|| device_blob().iter().map(|byte| format!("{byte:02x}")).collect())
@@ -149,6 +165,16 @@ mod tests {
         assert_eq!(hex_fingerprint32(b""), "cbf29ce4842223259e3779b97f4a7c15");
         assert_eq!(hex_fingerprint32(b"abc").len(), 32);
         assert!(hex_fingerprint32(b"abc").chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn configured_qti_and_mtk_cpu_ids_match_the_device_bytes() {
+        for length in [16, 18] {
+            let cpu = "a1".repeat(length);
+            let blob = decode_cpu_id(&cpu);
+            assert_eq!(blob, vec![0xa1; length]);
+            assert_eq!(cpu, blob.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+        }
     }
 
     #[test]

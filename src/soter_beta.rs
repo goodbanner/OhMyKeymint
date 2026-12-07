@@ -31,11 +31,35 @@ pub fn is_enabled() -> Result<bool> {
 
 pub fn save(enabled: bool) -> Result<()> {
     require_root()?;
-    let changed = save_to(Path::new(soter::STATE_PATH), enabled, KEYSTORE_UID, KEYSTORE_GID)?;
-    if changed {
-        crate::utils::refresh_soter_host()?;
+    let result =
+        save_to(Path::new(soter::STATE_PATH), enabled, KEYSTORE_UID, KEYSTORE_GID).map(|_| ());
+    // A previous save may have succeeded before its host refresh failed.
+    // Retrying the same preference must retry that refresh too.
+    refresh_after_save(result, crate::utils::refresh_soter_host)
+}
+
+/// The identity owner performs all writes; Beta only refreshes its cached public view.
+pub fn change_local_identity(change: soter_ta::identities::Change) -> Result<String> {
+    require_root()?;
+    let result = soter_ta::identities::change(change).map_err(anyhow::Error::msg);
+    // An unreadable flag must not leave a potentially active old stub behind.
+    // Observe after the write, including a concurrent Beta enable during key generation.
+    let refresh = !matches!(is_enabled(), Ok(false));
+    if refresh {
+        refresh_after_save(result, crate::utils::refresh_soter_host)
+    } else {
+        result
     }
-    Ok(())
+}
+
+fn refresh_after_save<T>(result: Result<T>, refresh: impl FnOnce() -> Result<()>) -> Result<T> {
+    // Removing an identity can commit policy before reporting an unlink error.
+    // Refresh even on that error, and never replace it with a successful reply.
+    match (result, refresh()) {
+        (Ok(value), Ok(())) => Ok(value),
+        (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
+        (Err(error), Err(refresh_error)) => bail!("{error:#}; {refresh_error:#}"),
+    }
 }
 
 fn save_to(path: &Path, enabled: bool, uid: u32, gid: u32) -> Result<bool> {
@@ -92,6 +116,32 @@ mod tests {
     }
 
     #[test]
+    fn identity_changes_refresh_even_after_a_partial_save_error() {
+        let mut refreshed = false;
+        let result: Result<String> =
+            refresh_after_save(Err(anyhow::anyhow!("policy saved; unlink failed")), || {
+                refreshed = true;
+                Ok(())
+            });
+        assert!(refreshed);
+        assert_eq!(result.unwrap_err().to_string(), "policy saved; unlink failed");
+        let result = refresh_after_save(Ok("saved".to_string()), || Ok(()));
+        assert_eq!(result.unwrap(), "saved");
+    }
+
+    #[test]
+    fn identity_refresh_errors_never_hide_write_errors_or_report_success() {
+        let result =
+            refresh_after_save(Ok("saved".to_string()), || bail!("settings saved; refresh failed"));
+        assert!(result.unwrap_err().to_string().contains("refresh failed"));
+        let result: Result<String> =
+            refresh_after_save(Err(anyhow::anyhow!("unlink failed")), || bail!("refresh failed"));
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("unlink failed"));
+        assert!(error.contains("refresh failed"));
+    }
+
+    #[test]
     fn saves_canonical_state_and_restricts_permissions() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("state");
@@ -109,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn only_changed_beta_modes_require_host_refresh() {
+    fn save_reports_preference_changes() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("state");
         let uid = unsafe { libc::geteuid() };
@@ -119,6 +169,30 @@ mod tests {
         assert!(!save_to(&path, true, uid, gid).unwrap());
         assert!(save_to(&path, false, uid, gid).unwrap());
         assert!(!save_to(&path, false, uid, gid).unwrap());
+    }
+
+    #[test]
+    fn retrying_a_saved_beta_preference_retries_host_refresh() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("state");
+        let uid = unsafe { libc::geteuid() };
+        let gid = unsafe { libc::getegid() };
+        let mut attempts = 0;
+        for enabled in [true, false] {
+            let result = refresh_after_save(save_to(&path, enabled, uid, gid), || {
+                attempts += 1;
+                bail!("settings saved; refresh failed")
+            });
+            assert!(result.is_err());
+            assert_eq!(soter::read_from(&path).unwrap(), enabled);
+            let changed = refresh_after_save(save_to(&path, enabled, uid, gid), || {
+                attempts += 1;
+                Ok(())
+            })
+            .unwrap();
+            assert!(!changed);
+        }
+        assert_eq!(attempts, 4);
     }
 
     #[test]

@@ -351,6 +351,11 @@
     <string name="soter_beta_warning">This feature is in testing and only addresses some detector checks. It does not repair TEE fingerprint functionality.</string>
     <string name="soter_beta_enabled">Enable Soter compatibility</string>
     <string name="soter_beta_enabled_desc">Disabled by default. Changes are saved only after you tap Apply.</string>
+    <string name="soter_beta_identity">With local identities enabled and no assigned apps, this experiment uses the first identity CPU-ID without borrowing its keys. Without a valid identity, it keeps its own derived identifier.</string>
+    <string name="soter_beta_local_priority">Per-app local identities take priority, so this experiment is inactive. You can turn it off; a saved enabled preference resumes when local identities are turned off or all app assignments are removed.</string>
+    <string name="soter_beta_policy_unavailable">Other Soter modes could not be checked. You can still turn this experiment off; retry the checks before enabling it.</string>
+    <string name="soter_local_retry_refresh">Retry service refresh</string>
+    <string name="soter_local_refresh_done">Service refreshed. Review the saved settings and earlier operation error; the identity action was not repeated.</string>
     <string name="soter_beta_reboot">Install the Zygisk Next module before enabling this feature.</string>
     <string name="soter_beta_saved">Tencent Soter Server (Testing) preference saved. Restart the device to apply. Compatibility is not verified.</string>
     <string name="soter_beta_preview">Preview only. Device settings cannot be saved here.</string>

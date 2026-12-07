@@ -14,6 +14,8 @@ const emit = defineEmits<{ 'update:modelValue': [open: boolean] }>()
 const state = ref<SoterIdentityState | null>(null)
 const busy = ref(false)
 const error = ref('')
+const refreshPending = ref(false)
+const refreshNotice = ref('')
 const selected = ref('')
 const cpu = ref('')
 const pendingDelete = ref<SoterIdentityState['identities'][number] | null>(null)
@@ -31,7 +33,7 @@ async function load(): Promise<void> {
   state.value = null
   pendingDelete.value = null
   batchConfirm.value = false
-  error.value = ''
+  if (!refreshPending.value) error.value = ''
   try {
     await afterPaint()
     const value: SoterIdentityState = isDev()
@@ -56,13 +58,40 @@ async function change(value: Parameters<Cli['changeSoterLocal']>[0]): Promise<vo
   if (busy.value || !state.value || isDev()) return
   busy.value = true
   error.value = ''
+  refreshNotice.value = ''
   try {
     await afterPaint()
     state.value = await props.cli.changeSoterLocal(value)
+    refreshPending.value = false
     pendingDelete.value = null
     if (value.action === 'app' || value.action === 'apps') requestClose(true)
   } catch (reason) {
     error.value = reason instanceof Error ? reason.message : String(reason)
+    // A management write may have committed before host refresh failed.
+    // Re-read its sole owner; never automatically replay Add or Remove.
+    refreshPending.value = true
+    pendingDelete.value = null
+    try {
+      state.value = await props.cli.getSoterLocal()
+    } catch (readError) {
+      state.value = null
+      error.value += `; ${String(readError)}`
+    }
+  } finally { busy.value = false }
+}
+
+async function retryRefresh(): Promise<void> {
+  if (busy.value || isDev()) return
+  busy.value = true
+  refreshNotice.value = ''
+  const managementError = error.value
+  try {
+    await props.cli.refreshSoterHost()
+    state.value = await props.cli.getSoterLocal()
+    refreshPending.value = false
+    refreshNotice.value = i18n.t('soter_local_refresh_done')
+  } catch (reason) {
+    error.value = `${managementError}; ${String(reason)}`
   } finally { busy.value = false }
 }
 
@@ -182,6 +211,10 @@ defineExpose({ busy, requestClose })
         <MiuixProgressIndicator v-if="busy" type="circular" :size="24" />
       </template>
       <p v-if="error" role="alert" class="soter-error">{{ error }}</p>
+      <p v-if="refreshNotice" role="status" class="soter-note">{{ refreshNotice }}</p>
+      <MiuixButton v-if="refreshPending" :disabled="busy || isDev()" @click="retryRefresh">
+        {{ i18n.t('soter_local_retry_refresh') }}
+      </MiuixButton>
       <MiuixButton v-if="error && !state" @click="load">{{ i18n.t('functional_button_retry') }}</MiuixButton>
     </div>
   </MiuixBottomSheet>

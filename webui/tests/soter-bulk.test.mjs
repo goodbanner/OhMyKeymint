@@ -45,10 +45,10 @@ test('bulk submit waits for persistence and keeps dialog open after a failure', 
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText
   const change = vm.runInNewContext(code, {
-    state, busy, error, pendingDelete: { value: null },
+    state, busy, error, pendingDelete: { value: null }, refreshPending: { value: false }, refreshNotice: { value: '' },
     isDev: () => false, afterPaint: async () => {},
     requestClose: () => { closeCount++ },
-    props: { cli: { async changeSoterLocal(value) {
+    props: { cli: { getSoterLocal: async () => state.value, async changeSoterLocal(value) {
       received = value
       assert.equal(busy.value, true)
       if (fail) throw new Error('identity was deleted')

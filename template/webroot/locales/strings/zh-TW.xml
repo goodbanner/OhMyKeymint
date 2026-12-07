@@ -259,6 +259,11 @@
     <string name="soter_beta_warning">此功能處於測試階段，僅修復部分檢測器的檢測點，不會提供TEE指紋修復功能</string>
     <string name="soter_beta_enabled">啟用 Soter 相容</string>
     <string name="soter_beta_enabled_desc">預設關閉。點選套用後才會儲存變更。</string>
+    <string name="soter_beta_identity">本機身分總開關開啟且未分配應用程式時，此實驗模式使用清單第一個身分的 CPU-ID，不共用其金鑰。沒有可用身分時沿用實驗識別碼。</string>
+    <string name="soter_beta_local_priority">依應用程式的本機身分優先生效，此實驗模式暫不執行。你可以關閉實驗開關；關閉本機身分總開關或移除全部應用程式分配後，已儲存的實驗設定會恢復。</string>
+    <string name="soter_beta_policy_unavailable">暫時無法核驗其他 Soter 模式，仍可關閉此實驗功能；啟用前請重試檢查。</string>
+    <string name="soter_local_retry_refresh">重試服務重新整理</string>
+    <string name="soter_local_refresh_done">服務已重新整理。請核對已儲存設定及先前的操作錯誤；本次未重複身分操作。</string>
     <string name="soter_beta_reboot">請安裝Zygisk Next模組再開啟此功能.</string>
     <string name="soter_beta_saved">Tencent Soter Server (測試) 設定已儲存，請重新啟動裝置以套用；相容效果尚未驗證。</string>
     <string name="soter_beta_preview">僅為介面預覽，此處無法儲存裝置設定。</string>

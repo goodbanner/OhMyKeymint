@@ -1613,6 +1613,44 @@ build invokes scripts/build_engineer_bridge.py; the module packager includes
 the resulting native library and dependency licenses. Initial dependency
 downloads are checksum-verified and subsequent builds use the target cache.
 
+## Tencent SoterServer Beta
+
+Tools > Fix Tencent Soter Server (Testing) is a separate, explicitly enabled
+Zygisk Next experiment for the exact SoterServer process. Its switch defaults off
+and retains its independent state under the OMK data directory. It uses software
+keys and process-local sessions; matching protocol fields do not establish
+hardware trust or biometric-payment support.
+
+When the local identity master is enabled with no assigned apps, Beta uses only
+the first public identity's valid 32/36-hex CPU-ID. The decoded 16/18-byte Device
+ID and the CPU-ID in exported blobs match. It does not reuse that identity's
+ATTK, ASK, AuthKey, app overrides or private ledger. No usable first CPU-ID, a
+missing ledger or a disabled local master retains Beta's derived identifier;
+another identity is never selected as a substitute. Unreadable or malformed
+local policy prevents Beta activation instead of assuming that no apps exist.
+
+Native local app policy takes priority whenever its master is enabled and any
+app assignment exists, including an unavailable package or ambiguous shared UID.
+The global Beta stub then remains inactive so native app/user selection is
+preserved. Enabling Beta in that state is rejected. Existing Beta preferences
+are retained: turning off the local master or removing every app assignment can
+resume a previously enabled experiment. Beta can always be disabled explicitly.
+The HAL/remote mode's existing mutual exclusion still requires Beta to be turned
+off before enabling remote forwarding.
+
+Saving Beta settings refreshes the exact SoterServer host. Apply remains available
+for the current value so a failed refresh can be retried without toggling modes.
+Unreadable HAL/local policy blocks enabling but leaves disabling available.
+Local identity, master or assignment changes also refresh it while Beta is saved on, including
+an identity-removal error after policy has already been committed. Refresh
+failures are reported; a saved preference alone is not evidence of a running
+mode change. After a local-management error, the identity dialog reads back the
+saved state and offers a refresh-only retry that does not write configuration or
+repeat Add or Remove. Reopening the affected app establishes a new service connection.
+Installing a matching module/payload is required for the versioned companion
+snapshot; an incompatible companion leaves the new payload inactive. Old code
+already loaded by Zygisk does not acquire these semantics from a file replacement.
+
 ## Local SOTER identities
 
 Tools > Local SOTER identities manages a separate local software identity
@@ -1633,7 +1671,8 @@ Shared UID packages must agree on their complete identity and override policy;
 ambiguous shared UIDs are not taken over.
 
 The master switch defaults off. Turning it off retains local identities and app
-assignments, while newly observed requests use the original SOTER path.
+assignments, while newly observed requests use the original SOTER path unless
+the independent global Beta experiment is explicitly enabled.
 Configuration errors do not select another identity. Local keys are software
 keys, and CPU-ID is a SOTER protocol field, not a physical CPU modification.
 Factory ATTK provisioning operations remain native. The current local broker

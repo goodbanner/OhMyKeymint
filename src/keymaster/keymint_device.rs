@@ -16,7 +16,7 @@
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Mutex, OnceLock, RwLock,
+    Arc, Mutex, OnceLock, RwLock,
 };
 
 use crate::android::hardware::security::keymint::IKeyMintOperation::BnKeyMintOperation;
@@ -548,6 +548,7 @@ pub struct KeyMintWrapper {
     security_level: SecurityLevel,
     inner: &'static KeyMintWrapperInner,
     request_patchlevels: Option<kmr_ta::RequestPatchLevels>,
+    request_keybox: Option<Arc<crate::keybox::KeyBox>>,
 }
 
 struct KeyMintWrapperInner {
@@ -561,9 +562,12 @@ impl KeyMintWrapperInner {
         &self,
         req: PerformOpReq,
         patchlevels: Option<kmr_ta::RequestPatchLevels>,
+        keybox: Option<Arc<crate::keybox::KeyBox>>,
     ) -> PerformOpResponse {
         let mut ta = self.keymint.lock().expect("KeyMint TA mutex poisoned");
-        let response = ta.process_req_with_patchlevels(req, patchlevels);
+        let response = crate::keybox::with_request_keybox(keybox, || {
+            ta.process_req_with_patchlevels(req, patchlevels)
+        });
         drop(ta);
         response
     }
@@ -1029,15 +1033,20 @@ impl KeyMintWrapper {
             security_level,
             inner: shared_keymint_wrapper_inner(security_level)?,
             request_patchlevels: None,
+            request_keybox: None,
         })
     }
 
     pub fn with_patchlevels(&self, patchlevels: Option<kmr_ta::RequestPatchLevels>) -> Self {
-        Self {
-            security_level: self.security_level,
-            inner: self.inner,
-            request_patchlevels: patchlevels,
-        }
+        Self { request_patchlevels: patchlevels, ..self.clone() }
+    }
+
+    pub(crate) fn with_scoped_keybox(&self, keybox: Arc<crate::keybox::KeyBox>) -> Self {
+        Self { request_keybox: Some(keybox), ..self.clone() }
+    }
+
+    pub(crate) fn uses_scoped_keybox(&self) -> bool {
+        self.request_keybox.is_some()
     }
 
     pub fn clear_attestation_cache(&self) {
@@ -1071,7 +1080,7 @@ impl KeyMintWrapper {
 
     fn process_ta_request(&self, req: PerformOpReq) -> PerformOpResponse {
         delay_ta_call(req.code());
-        self.inner.execute(req, self.request_patchlevels)
+        self.inner.execute(req, self.request_patchlevels, self.request_keybox.clone())
     }
 
     fn process_status_only(&self, req: PerformOpReq) -> Result<(), Error> {
@@ -1531,6 +1540,7 @@ pub fn clear_initialized_attestation_caches() {
             security_level: SecurityLevel::TRUSTED_ENVIRONMENT,
             inner: wrapper,
             request_patchlevels: None,
+            request_keybox: None,
         };
         keymint.clear_attestation_cache();
     }
@@ -1540,6 +1550,7 @@ pub fn clear_initialized_attestation_caches() {
             security_level: SecurityLevel::STRONGBOX,
             inner: wrapper,
             request_patchlevels: None,
+            request_keybox: None,
         };
         keymint.clear_attestation_cache();
     }
@@ -1583,6 +1594,138 @@ fn shared_keymint_wrapper_inner(
 pub(crate) mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn scoped_wrappers_execute_with_frozen_material_across_calls_and_patchlevel_clones() {
+        use kmr_ta::device::{RetrieveCertSigningInfo, SigningAlgorithm, SigningKey, SigningKeyType};
+        use kmr_wire::keymint::{Algorithm, DateTime, Digest, EcCurve, KeyPurpose};
+
+        crate::keymaster::security_level::tests::install_test_config();
+        let primary = test_wrapper();
+        {
+            let mut ta = primary.inner.keymint.lock().unwrap();
+            assert_eq!(set_boot_info(&mut ta), 0);
+            assert_eq!(
+                ta.process_req(PerformOpReq::SetHalInfo(SetHalInfoRequest {
+                    os_version: 150000,
+                    os_patchlevel: 202609,
+                    vendor_patchlevel: 20260901,
+                }))
+                .error_code,
+                0
+            );
+            ta.set_sign_info(Some(Box::new(crate::keybox::KeyboxManager)));
+        }
+        let signing_type =
+            SigningKeyType { which: SigningKey::Batch, algo_hint: SigningAlgorithm::Ec };
+        let primary_identity = crate::keybox::current_identity_digest();
+        let primary_chain =
+            crate::keybox::KeyboxManager.signing_info(signing_type).unwrap().cert_chain;
+        let material = crate::keybox::duck_foreground_keybox().unwrap();
+        let special_chain = crate::keybox::with_request_keybox(Some(Arc::clone(&material)), || {
+            crate::keybox::KeyboxManager.signing_info(signing_type).unwrap().cert_chain
+        });
+        assert_ne!(primary_chain, special_chain);
+
+        let special = primary.with_scoped_keybox(Arc::clone(&material));
+        let original_patchlevels = kmr_ta::RequestPatchLevels {
+            os_patchlevel: 202609,
+            vendor_patchlevel: 20260901,
+            boot_patchlevel: 20250605,
+        };
+        let patchlevels = kmr_ta::RequestPatchLevels {
+            os_patchlevel: 202605,
+            vendor_patchlevel: 20260505,
+            boot_patchlevel: 20260505,
+        };
+        let cloned = special.with_patchlevels(Some(patchlevels));
+        let patched_primary = primary.with_patchlevels(Some(patchlevels));
+        let restored = cloned.with_patchlevels(None);
+        assert!(cloned.uses_scoped_keybox());
+        assert!(special.uses_scoped_keybox());
+        assert!(!primary.uses_scoped_keybox());
+        assert!(Arc::ptr_eq(
+            special.request_keybox.as_ref().unwrap(),
+            cloned.request_keybox.as_ref().unwrap()
+        ));
+        assert!(std::ptr::eq(primary.inner, special.inner));
+
+        let assert_creation = |wrapper: &KeyMintWrapper,
+                               expected_chain: &[kmr_wire::keymint::Certificate],
+                               expected_patchlevels: kmr_ta::RequestPatchLevels| {
+            // Exercise process_ta_request -> inner.execute; only fixture setup
+            // above calls the TA directly.
+            let response = wrapper.process_ta_request(PerformOpReq::DeviceGenerateKey(
+                GenerateKeyRequest {
+                    key_params: vec![
+                        KeyParam::Algorithm(Algorithm::Ec),
+                        KeyParam::EcCurve(EcCurve::P256),
+                        KeyParam::Purpose(KeyPurpose::Sign),
+                        KeyParam::Digest(Digest::Sha256),
+                        KeyParam::NoAuthRequired,
+                        KeyParam::AttestationChallenge(b"frozen-wrapper-signer".to_vec()),
+                        KeyParam::AttestationApplicationId(b"test".to_vec()),
+                        KeyParam::CertificateNotBefore(DateTime { ms_since_epoch: 0 }),
+                        KeyParam::CertificateNotAfter(DateTime {
+                            ms_since_epoch: 2_000_000_000_000,
+                        }),
+                    ],
+                    attestation_key: None,
+                },
+            ));
+            assert_eq!(response.error_code, 0, "{response:?}");
+            let Some(PerformOpRsp::DeviceGenerateKey(response)) = response.rsp else {
+                panic!("unexpected generate response")
+            };
+            let result = response.ret;
+            assert_eq!(result.certificate_chain.len(), expected_chain.len() + 1);
+            assert_eq!(&result.certificate_chain[1..], expected_chain);
+            let authorizations = &result.key_characteristics[0].authorizations;
+            for expected in [
+                KeyParam::OsPatchlevel(expected_patchlevels.os_patchlevel),
+                KeyParam::VendorPatchlevel(expected_patchlevels.vendor_patchlevel),
+                KeyParam::BootPatchlevel(expected_patchlevels.boot_patchlevel),
+            ] {
+                assert!(authorizations.contains(&expected), "missing {expected:?}");
+            }
+        };
+
+        // Reuse the same frozen wrapper after other calls have replaced the
+        // shared TA's signer cache and request patch levels.
+        for (wrapper, chain, profile) in [
+            (&special, &special_chain, original_patchlevels),
+            (&primary, &primary_chain, original_patchlevels),
+            (&cloned, &special_chain, patchlevels),
+            (&patched_primary, &primary_chain, patchlevels),
+            (&special, &special_chain, original_patchlevels),
+            (&restored, &special_chain, original_patchlevels),
+            (&primary, &primary_chain, original_patchlevels),
+        ] {
+            assert_creation(wrapper, chain, profile);
+        }
+
+        crate::keybox::with_request_keybox(Some(Arc::clone(&material)), || {
+            // A normal wrapper must explicitly mask an inherited outer scope,
+            // then restore that scope when its TA execution returns.
+            assert_creation(&primary, &primary_chain, original_patchlevels);
+            assert_eq!(
+                crate::keybox::KeyboxManager.signing_info(signing_type).unwrap().identity_digest,
+                material.identity_digest()
+            );
+        });
+        let failed = special.process_ta_request(PerformOpReq::DeviceGenerateKey(GenerateKeyRequest {
+            key_params: vec![],
+            attestation_key: None,
+        }));
+        assert_ne!(failed.error_code, 0);
+        assert_eq!(
+            crate::keybox::KeyboxManager.signing_info(signing_type).unwrap().identity_digest,
+            primary_identity
+        );
+        assert_creation(&primary, &primary_chain, original_patchlevels);
+        assert_creation(&special, &special_chain, original_patchlevels);
+        assert_eq!(crate::keybox::current_identity_digest(), primary_identity);
+    }
 
     #[test]
     fn ta_delay_categories_cover_operations_and_key_lifecycle() {
@@ -1803,6 +1946,7 @@ pub(crate) mod tests {
                 keymint: Mutex::new(ta),
             })),
             request_patchlevels: None,
+            request_keybox: None,
         }
     }
 

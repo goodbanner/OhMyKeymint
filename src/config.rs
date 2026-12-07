@@ -1001,6 +1001,8 @@ pub struct MainConfig {
     /// Hide the StrongBox system feature for newly started processes and disable OMK's
     /// StrongBox level once KeyMint restarts.
     pub mask_strongbox_feature: bool,
+    /// Use the bundled diagnostic signer only for Duck's foreground creation requests.
+    pub duck_foreground_keybox: bool,
 }
 
 fn deserialize_ta_delay_range<'de, D>(deserializer: D) -> Result<[u16; 2], D::Error>
@@ -1023,6 +1025,7 @@ impl Default for MainConfig {
             force_skip_system_biometric_hat_verification: true,
             retire_stale_keybox_bound_keys: true,
             mask_strongbox_feature: false,
+            duck_foreground_keybox: false,
         }
     }
 }
@@ -1594,6 +1597,19 @@ force_skip_system_biometric_hat_verification = true"#,
         assert!(parsed.main.mask_strongbox_feature);
         assert_eq!(parsed.main.backend, original.main.backend);
         assert_eq!(parsed.crypto.root_kek_seed, original.crypto.root_kek_seed);
+    }
+
+    #[test]
+    fn duck_foreground_signer_defaults_off_and_round_trips() {
+        let omitted: MainConfig = toml::from_str(r#"backend = "injector""#).unwrap();
+        assert!(!omitted.duck_foreground_keybox);
+        let mut config = ConfigFile::default();
+        config.main.duck_foreground_keybox = true;
+        let parsed = parse_config_file(&toml::to_string_pretty(&config).unwrap(), false)
+            .unwrap().config_file;
+        assert_eq!(parsed.main, config.main);
+        assert_eq!(parsed.crypto.root_kek_seed, config.crypto.root_kek_seed);
+        assert!(toml::from_str::<MainConfig>("duck_foreground_keybox = 'true'").is_err());
     }
 
     #[test]

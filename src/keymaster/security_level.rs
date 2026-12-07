@@ -182,6 +182,45 @@ impl KeystoreSecurityLevel {
         Ok(self.keymint.with_patchlevels(snapshot.app_patch_profile(uid, &packages)?))
     }
 
+    fn keymint_for_creation_caller(
+        &self,
+        ctx: Option<&CallerInfo>,
+        attestation_application_id: Option<&KeyAttestationApplicationId>,
+    ) -> Result<KeyMintWrapper> {
+        let keymint = self.keymint_for_caller(ctx)?;
+        if !crate::config::config().read().unwrap().main.duck_foreground_keybox {
+            return Ok(keymint);
+        }
+        let Ok(uid) = u32::try_from(caller_uid(ctx).0) else {
+            return Ok(keymint);
+        };
+        // The injector resolves this complete package set inside keystore2.
+        // Its provider is not necessarily reachable from the KeyMint process.
+        let packages = match attestation_application_id {
+            Some(application_id) => application_id
+                .packageInfos
+                .iter()
+                .map(|package| package.packageName.clone())
+                .collect(),
+            None => match plat_utils::package_names_for_uid(uid) {
+                Ok(packages) => packages,
+                Err(_) => return Ok(keymint),
+            },
+        };
+        if !crate::plat::resetprop::runtime_duck_foreground_matches(uid, &packages)
+            .unwrap_or(false)
+        {
+            return Ok(keymint);
+        }
+        match crate::keybox::duck_foreground_keybox() {
+            Ok(keybox) => Ok(keymint.with_scoped_keybox(keybox)),
+            Err(error) => {
+                log::warn!("Duck diagnostic signing material is unavailable: {error:#}");
+                Ok(keymint)
+            }
+        }
+    }
+
     fn new(security_level: SecurityLevel, id_rotation_state: IdRotationState) -> Result<Self> {
         let dev =
             get_keymint_wrapper(security_level).context(ks_err!("KeystoreSecurityLevel::new."))?;
@@ -242,7 +281,7 @@ impl KeystoreSecurityLevel {
         creation_result: KeyCreationResult,
         user: AndroidUserId,
         flags: Option<i32>,
-        keybox_attestation_allowed: bool,
+        primary_keybox_attestation_allowed: bool,
         usage_key_id: Option<i64>,
     ) -> Result<KeyMetadata> {
         let rollback = KeyBlobRollback::new(|blob| self.keymint.delete_Key(blob));
@@ -284,7 +323,7 @@ impl KeystoreSecurityLevel {
 
             let mut key_parameters = key_characteristics_to_internal(key_characteristics);
             let keybox_attested = is_keybox_bound_attestation_key(
-                keybox_attestation_allowed,
+                primary_keybox_attestation_allowed,
                 has_attestation_chain,
                 &key_parameters,
             );
@@ -871,8 +910,12 @@ impl KeystoreSecurityLevel {
             )
             .context(ks_err!("Trying to get aaid."))?;
 
-        let keymint = self.keymint_for_caller(ctx)?;
-        let keybox_attestation_allowed = attestation_key_info.is_none();
+        let keymint =
+            self.keymint_for_creation_caller(ctx, caller.attestation_application_id)?;
+        // Scoped ATTEST_KEY certificates stay with their keys, independently
+        // of the primary keybox's automatic retirement set.
+        let keybox_attestation_allowed =
+            attestation_key_info.is_none() && !keymint.uses_scoped_keybox();
         let creation_result = match attestation_key_info {
             Some(AttestationKeyInfo::UserGenerated {
                 key_id_guard,
@@ -991,7 +1034,8 @@ impl KeystoreSecurityLevel {
             })
             .context(ks_err!())?;
 
-        let km_dev = self.keymint_for_caller(ctx)?;
+        let km_dev =
+            self.keymint_for_creation_caller(ctx, caller.attestation_application_id)?;
         let creation_result = map_km_error({
             let _wp =
                 self.watch("KeystoreSecurityLevel::import_key: calling IKeyMintDevice::importKey.");
@@ -1000,7 +1044,15 @@ impl KeystoreSecurityLevel {
         .context(ks_err!("Trying to call importKey"))?;
 
         let user = caller_uid.owning_user();
-        self.store_new_key(key, creation_result, user, Some(flags), true, None).context(ks_err!())
+        self.store_new_key(
+            key,
+            creation_result,
+            user,
+            Some(flags),
+            !km_dev.uses_scoped_keybox(),
+            None,
+        )
+        .context(ks_err!())
     }
 
     fn import_wrapped_key(
@@ -1105,7 +1157,7 @@ impl KeystoreSecurityLevel {
             .unwrap_or(-1);
 
         let masking_key = masking_key.unwrap_or(ZERO_BLOB_32);
-        let keymint = self.keymint_for_caller(ctx)?;
+        let keymint = self.keymint_for_creation_caller(ctx, None)?;
 
         let rollback = KeyBlobRollback::new(|blob| keymint.delete_Key(blob));
         let result = self
@@ -1134,11 +1186,26 @@ impl KeystoreSecurityLevel {
             .context(ks_err!());
         let (creation_result, _) = rollback.finish(result)?;
 
+        let primary_keybox_attestation_allowed = !keymint.uses_scoped_keybox();
         match usage_reservation.as_mut() {
             Some(reservation) => reservation.commit(|usage_key_id| {
-                self.store_new_key(key, creation_result, user, None, true, Some(usage_key_id))
+                self.store_new_key(
+                    key,
+                    creation_result,
+                    user,
+                    None,
+                    primary_keybox_attestation_allowed,
+                    Some(usage_key_id),
+                )
             }),
-            None => self.store_new_key(key, creation_result, user, None, true, None),
+            None => self.store_new_key(
+                key,
+                creation_result,
+                user,
+                None,
+                primary_keybox_attestation_allowed,
+                None,
+            ),
         }
         .context(ks_err!("Trying to store the new key for {user:?}"))
     }

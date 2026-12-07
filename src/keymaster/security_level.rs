@@ -207,8 +207,7 @@ impl KeystoreSecurityLevel {
                 Err(_) => return Ok(keymint),
             },
         };
-        if !crate::plat::resetprop::runtime_duck_foreground_matches(uid, &packages)
-            .unwrap_or(false)
+        if !crate::plat::resetprop::runtime_duck_foreground_matches(uid, &packages).unwrap_or(false)
         {
             return Ok(keymint);
         }
@@ -910,8 +909,7 @@ impl KeystoreSecurityLevel {
             )
             .context(ks_err!("Trying to get aaid."))?;
 
-        let keymint =
-            self.keymint_for_creation_caller(ctx, caller.attestation_application_id)?;
+        let keymint = self.keymint_for_creation_caller(ctx, caller.attestation_application_id)?;
         // Scoped ATTEST_KEY certificates stay with their keys, independently
         // of the primary keybox's automatic retirement set.
         let keybox_attestation_allowed =
@@ -1034,8 +1032,7 @@ impl KeystoreSecurityLevel {
             })
             .context(ks_err!())?;
 
-        let km_dev =
-            self.keymint_for_creation_caller(ctx, caller.attestation_application_id)?;
+        let km_dev = self.keymint_for_creation_caller(ctx, caller.attestation_application_id)?;
         let creation_result = map_km_error({
             let _wp =
                 self.watch("KeystoreSecurityLevel::import_key: calling IKeyMintDevice::importKey.");

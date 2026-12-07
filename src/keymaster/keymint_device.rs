@@ -1597,7 +1597,9 @@ pub(crate) mod tests {
 
     #[test]
     fn scoped_wrappers_execute_with_frozen_material_across_calls_and_patchlevel_clones() {
-        use kmr_ta::device::{RetrieveCertSigningInfo, SigningAlgorithm, SigningKey, SigningKeyType};
+        use kmr_ta::device::{
+            RetrieveCertSigningInfo, SigningAlgorithm, SigningKey, SigningKeyType,
+        };
         use kmr_wire::keymint::{Algorithm, DateTime, Digest, EcCurve, KeyPurpose};
 
         crate::keymaster::security_level::tests::install_test_config();
@@ -1650,45 +1652,46 @@ pub(crate) mod tests {
         ));
         assert!(std::ptr::eq(primary.inner, special.inner));
 
-        let assert_creation = |wrapper: &KeyMintWrapper,
-                               expected_chain: &[kmr_wire::keymint::Certificate],
-                               expected_patchlevels: kmr_ta::RequestPatchLevels| {
-            // Exercise process_ta_request -> inner.execute; only fixture setup
-            // above calls the TA directly.
-            let response = wrapper.process_ta_request(PerformOpReq::DeviceGenerateKey(
-                GenerateKeyRequest {
-                    key_params: vec![
-                        KeyParam::Algorithm(Algorithm::Ec),
-                        KeyParam::EcCurve(EcCurve::P256),
-                        KeyParam::Purpose(KeyPurpose::Sign),
-                        KeyParam::Digest(Digest::Sha256),
-                        KeyParam::NoAuthRequired,
-                        KeyParam::AttestationChallenge(b"frozen-wrapper-signer".to_vec()),
-                        KeyParam::AttestationApplicationId(b"test".to_vec()),
-                        KeyParam::CertificateNotBefore(DateTime { ms_since_epoch: 0 }),
-                        KeyParam::CertificateNotAfter(DateTime {
-                            ms_since_epoch: 2_000_000_000_000,
-                        }),
-                    ],
-                    attestation_key: None,
-                },
-            ));
-            assert_eq!(response.error_code, 0, "{response:?}");
-            let Some(PerformOpRsp::DeviceGenerateKey(response)) = response.rsp else {
-                panic!("unexpected generate response")
+        let assert_creation =
+            |wrapper: &KeyMintWrapper,
+             expected_chain: &[kmr_wire::keymint::Certificate],
+             expected_patchlevels: kmr_ta::RequestPatchLevels| {
+                // Exercise process_ta_request -> inner.execute; only fixture setup
+                // above calls the TA directly.
+                let response = wrapper.process_ta_request(PerformOpReq::DeviceGenerateKey(
+                    GenerateKeyRequest {
+                        key_params: vec![
+                            KeyParam::Algorithm(Algorithm::Ec),
+                            KeyParam::EcCurve(EcCurve::P256),
+                            KeyParam::Purpose(KeyPurpose::Sign),
+                            KeyParam::Digest(Digest::Sha256),
+                            KeyParam::NoAuthRequired,
+                            KeyParam::AttestationChallenge(b"frozen-wrapper-signer".to_vec()),
+                            KeyParam::AttestationApplicationId(b"test".to_vec()),
+                            KeyParam::CertificateNotBefore(DateTime { ms_since_epoch: 0 }),
+                            KeyParam::CertificateNotAfter(DateTime {
+                                ms_since_epoch: 2_000_000_000_000,
+                            }),
+                        ],
+                        attestation_key: None,
+                    },
+                ));
+                assert_eq!(response.error_code, 0, "{response:?}");
+                let Some(PerformOpRsp::DeviceGenerateKey(response)) = response.rsp else {
+                    panic!("unexpected generate response")
+                };
+                let result = response.ret;
+                assert_eq!(result.certificate_chain.len(), expected_chain.len() + 1);
+                assert_eq!(&result.certificate_chain[1..], expected_chain);
+                let authorizations = &result.key_characteristics[0].authorizations;
+                for expected in [
+                    KeyParam::OsPatchlevel(expected_patchlevels.os_patchlevel),
+                    KeyParam::VendorPatchlevel(expected_patchlevels.vendor_patchlevel),
+                    KeyParam::BootPatchlevel(expected_patchlevels.boot_patchlevel),
+                ] {
+                    assert!(authorizations.contains(&expected), "missing {expected:?}");
+                }
             };
-            let result = response.ret;
-            assert_eq!(result.certificate_chain.len(), expected_chain.len() + 1);
-            assert_eq!(&result.certificate_chain[1..], expected_chain);
-            let authorizations = &result.key_characteristics[0].authorizations;
-            for expected in [
-                KeyParam::OsPatchlevel(expected_patchlevels.os_patchlevel),
-                KeyParam::VendorPatchlevel(expected_patchlevels.vendor_patchlevel),
-                KeyParam::BootPatchlevel(expected_patchlevels.boot_patchlevel),
-            ] {
-                assert!(authorizations.contains(&expected), "missing {expected:?}");
-            }
-        };
 
         // Reuse the same frozen wrapper after other calls have replaced the
         // shared TA's signer cache and request patch levels.
@@ -1713,10 +1716,11 @@ pub(crate) mod tests {
                 material.identity_digest()
             );
         });
-        let failed = special.process_ta_request(PerformOpReq::DeviceGenerateKey(GenerateKeyRequest {
-            key_params: vec![],
-            attestation_key: None,
-        }));
+        let failed =
+            special.process_ta_request(PerformOpReq::DeviceGenerateKey(GenerateKeyRequest {
+                key_params: vec![],
+                attestation_key: None,
+            }));
         assert_ne!(failed.error_code, 0);
         assert_eq!(
             crate::keybox::KeyboxManager.signing_info(signing_type).unwrap().identity_digest,

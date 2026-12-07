@@ -196,9 +196,9 @@ thread_local! {
 /// Freeze the signer before creation retries, without changing the primary
 /// keybox, storage UUID or key-encryption secrets.
 pub(crate) fn duck_foreground_keybox() -> Result<Arc<KeyBox>> {
-    Ok(Arc::clone(DUCK_KEYBOX.get_or_try_init(|| {
-        KeyBox::from_xml_str(DUCK_KEYBOX_XML).map(Arc::new)
-    })?))
+    Ok(Arc::clone(
+        DUCK_KEYBOX.get_or_try_init(|| KeyBox::from_xml_str(DUCK_KEYBOX_XML).map(Arc::new))?,
+    ))
 }
 
 /// Synchronous TA execution only; the private guard cannot escape the closure.

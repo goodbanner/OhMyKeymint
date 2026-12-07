@@ -30,8 +30,10 @@ fn foreground_records_preserve_android_user_and_exact_package() {
         parse_activity(&activity(0, "com.other.app")),
         Observation::Known(Foreground { user: 0, package: "com.other.app".to_string() })
     );
-    assert_ne!(parse_activity(&activity(0, &format!("{DUCK_PACKAGE}.other"))),
-        parse_activity(&activity(0, DUCK_PACKAGE)));
+    assert_ne!(
+        parse_activity(&activity(0, &format!("{DUCK_PACKAGE}.other"))),
+        parse_activity(&activity(0, DUCK_PACKAGE))
+    );
 }
 
 #[test]
@@ -83,10 +85,14 @@ fn window_focus_requires_one_unambiguous_identity() {
         "mCurrentFocus=Window{{abc u10 {DUCK_PACKAGE}/.Main}}\n\
          mFocusedApp=ActivityRecord{{def u10 {DUCK_PACKAGE}/.Main t7}}"
     );
-    assert_eq!(parse_fields(&text, &["mCurrentFocus", "mFocusedApp"]),
-        Observation::Known(Foreground { user: 10, package: DUCK_PACKAGE.into() }));
-    assert_eq!(parse_fields(&format!("{text}\nmCurrentFocus=null"), &["mCurrentFocus", "mFocusedApp"]),
-        Observation::Unknown);
+    assert_eq!(
+        parse_fields(&text, &["mCurrentFocus", "mFocusedApp"]),
+        Observation::Known(Foreground { user: 10, package: DUCK_PACKAGE.into() })
+    );
+    assert_eq!(
+        parse_fields(&format!("{text}\nmCurrentFocus=null"), &["mCurrentFocus", "mFocusedApp"]),
+        Observation::Unknown
+    );
 }
 
 #[test]
@@ -111,7 +117,9 @@ fn dump_reader_accepts_complete_utf8_and_rejects_invalid_or_oversized_input() {
         (vec![b'X'; MAX_DUMP_BYTES + 1], false),
     ] {
         let (reader, mut writer) = UnixStream::pair().unwrap();
-        let producer = std::thread::spawn(move || { let _ = writer.write_all(&data); });
+        let producer = std::thread::spawn(move || {
+            let _ = writer.write_all(&data);
+        });
         assert_eq!(read_dump(reader).is_ok(), accepted);
         producer.join().unwrap();
     }

@@ -77,9 +77,7 @@ pub(super) fn parse_response(response: &str, caller_user: u32) -> bool {
     let captured_ms = fields.next().and_then(|value| value.parse::<u64>().ok());
     fields.next().is_none()
         && user == Some(caller_user)
-        && captured_ms
-            .zip(boottime_ms())
-            .is_some_and(|(captured, now)| fresh(captured, now))
+        && captured_ms.zip(boottime_ms()).is_some_and(|(captured, now)| fresh(captured, now))
 }
 
 pub(super) fn helper_response(user: &str) -> Result<String> {
@@ -163,7 +161,8 @@ fn read_dump(mut reader: UnixStream) -> Result<String> {
     let mut buffer = [0u8; 8192];
     loop {
         let remaining = deadline.checked_duration_since(Instant::now());
-        let remaining = remaining.filter(|duration| !duration.is_zero())
+        let remaining = remaining
+            .filter(|duration| !duration.is_zero())
             .context("foreground dump exceeded its deadline")?;
         reader.set_read_timeout(Some(remaining))?;
         let count = reader.read(&mut buffer).context("foreground dump read failed")?;
@@ -211,8 +210,7 @@ fn parse_fields(text: &str, labels: &[&str]) -> Observation {
 }
 
 fn parse_record(record: &str) -> Option<Foreground> {
-    let body = record.strip_prefix("ActivityRecord{")
-        .or_else(|| record.strip_prefix("Window{"))?;
+    let body = record.strip_prefix("ActivityRecord{").or_else(|| record.strip_prefix("Window{"))?;
     let (body, _) = body.split_once('}')?;
     let mut fields = body.split_whitespace();
     while let Some(field) = fields.next() {
@@ -231,11 +229,15 @@ fn parse_record(record: &str) -> Option<Foreground> {
 }
 
 fn valid_package(package: &str) -> bool {
-    !package.is_empty() && package.split('.').all(|part| {
-        !part.is_empty()
-            && part.bytes().next().is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
-            && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    })
+    !package.is_empty()
+        && package.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .next()
+                    .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+                && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        })
 }
 
 #[cfg(test)]

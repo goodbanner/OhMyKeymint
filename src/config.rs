@@ -1606,7 +1606,8 @@ force_skip_system_biometric_hat_verification = true"#,
         let mut config = ConfigFile::default();
         config.main.duck_foreground_keybox = true;
         let parsed = parse_config_file(&toml::to_string_pretty(&config).unwrap(), false)
-            .unwrap().config_file;
+            .unwrap()
+            .config_file;
         assert_eq!(parsed.main, config.main);
         assert_eq!(parsed.crypto.root_kek_seed, config.crypto.root_kek_seed);
         assert!(toml::from_str::<MainConfig>("duck_foreground_keybox = 'true'").is_err());

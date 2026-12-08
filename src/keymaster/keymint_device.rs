@@ -16,7 +16,7 @@
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex, OnceLock, RwLock,
+    Mutex, OnceLock, RwLock,
 };
 
 use crate::android::hardware::security::keymint::IKeyMintOperation::BnKeyMintOperation;
@@ -1040,10 +1040,6 @@ impl KeyMintWrapper {
         self.inner.keymint.lock().unwrap().clear_attestation_cache();
     }
 
-    pub fn uses_scoped_keybox(&self) -> bool {
-        self.security_level == SecurityLevel::Strongbox
-    }
-
     pub fn localize_auth_token(&self, auth_token: &HardwareAuthToken) -> Result<HardwareAuthToken> {
         let km_token = auth_token.to_km().context(err!("invalid auth token fields"))?;
         let mac_input = kmr_ta::hardware_auth_token_mac_input(&km_token)
@@ -1525,25 +1521,25 @@ pub fn apply_runtime_config_update(
     Ok(())
 }
 
-    pub fn clear_initialized_attestation_caches() {
-        if let Some(wrapper) = KM_WRAPPER_TEE.get() {
-            let keymint = KeyMintWrapper {
-                security_level: SecurityLevel::TRUSTED_ENVIRONMENT,
-                inner: wrapper,
-                request_patchlevels: None,
-            };
-            keymint.clear_attestation_cache();
-        }
-
-        if let Some(wrapper) = KM_WRAPPER_STRONGBOX.get() {
-            let keymint = KeyMintWrapper {
-                security_level: SecurityLevel::STRONGBOX,
-                inner: wrapper,
-                request_patchlevels: None,
-            };
-            keymint.clear_attestation_cache();
-        }
+pub fn clear_initialized_attestation_caches() {
+    if let Some(wrapper) = KM_WRAPPER_TEE.get() {
+        let keymint = KeyMintWrapper {
+            security_level: SecurityLevel::TRUSTED_ENVIRONMENT,
+            inner: wrapper,
+            request_patchlevels: None,
+        };
+        keymint.clear_attestation_cache();
     }
+
+    if let Some(wrapper) = KM_WRAPPER_STRONGBOX.get() {
+        let keymint = KeyMintWrapper {
+            security_level: SecurityLevel::STRONGBOX,
+            inner: wrapper,
+            request_patchlevels: None,
+        };
+        keymint.clear_attestation_cache();
+    }
+}
 
 fn shared_keymint_wrapper_inner(
     security_level: SecurityLevel,

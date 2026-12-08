@@ -182,15 +182,6 @@ impl KeystoreSecurityLevel {
         Ok(self.keymint.with_patchlevels(snapshot.app_patch_profile(uid, &packages)?))
     }
 
-    fn keymint_for_creation_caller(
-        &self,
-        ctx: Option<&CallerInfo>,
-        attestation_application_id: Option<&KeyAttestationApplicationId>,
-    ) -> Result<KeyMintWrapper> {
-        let keymint = self.keymint_for_caller(ctx)?;
-        Ok(keymint)
-    }
-
     fn new(security_level: SecurityLevel, id_rotation_state: IdRotationState) -> Result<Self> {
         let dev =
             get_keymint_wrapper(security_level).context(ks_err!("KeystoreSecurityLevel::new."))?;
@@ -880,11 +871,8 @@ impl KeystoreSecurityLevel {
             )
             .context(ks_err!("Trying to get aaid."))?;
 
-        let keymint = self.keymint_for_creation_caller(ctx, caller.attestation_application_id)?;
-        // Scoped ATTEST_KEY certificates stay with their keys, independently
-        // of the primary keybox's automatic retirement set.
-        let keybox_attestation_allowed =
-            attestation_key_info.is_none() && !keymint.uses_scoped_keybox();
+        let keymint = self.keymint_for_caller(ctx)?;
+        let keybox_attestation_allowed = attestation_key_info.is_none();
         let creation_result = match attestation_key_info {
             Some(AttestationKeyInfo::UserGenerated {
                 key_id_guard,
@@ -1003,7 +991,7 @@ impl KeystoreSecurityLevel {
             })
             .context(ks_err!())?;
 
-        let km_dev = self.keymint_for_creation_caller(ctx, caller.attestation_application_id)?;
+        let km_dev = self.keymint_for_caller(ctx)?;
         let creation_result = map_km_error({
             let _wp =
                 self.watch("KeystoreSecurityLevel::import_key: calling IKeyMintDevice::importKey.");
@@ -1012,15 +1000,7 @@ impl KeystoreSecurityLevel {
         .context(ks_err!("Trying to call importKey"))?;
 
         let user = caller_uid.owning_user();
-        self.store_new_key(
-            key,
-            creation_result,
-            user,
-            Some(flags),
-            !km_dev.uses_scoped_keybox(),
-            None,
-        )
-        .context(ks_err!())
+        self.store_new_key(key, creation_result, user, Some(flags), true, None).context(ks_err!())
     }
 
     fn import_wrapped_key(
@@ -1125,7 +1105,7 @@ impl KeystoreSecurityLevel {
             .unwrap_or(-1);
 
         let masking_key = masking_key.unwrap_or(ZERO_BLOB_32);
-        let keymint = self.keymint_for_creation_caller(ctx, None)?;
+        let keymint = self.keymint_for_caller(ctx)?;
 
         let rollback = KeyBlobRollback::new(|blob| keymint.delete_Key(blob));
         let result = self
@@ -1154,26 +1134,11 @@ impl KeystoreSecurityLevel {
             .context(ks_err!());
         let (creation_result, _) = rollback.finish(result)?;
 
-        let primary_keybox_attestation_allowed = !keymint.uses_scoped_keybox();
         match usage_reservation.as_mut() {
             Some(reservation) => reservation.commit(|usage_key_id| {
-                self.store_new_key(
-                    key,
-                    creation_result,
-                    user,
-                    None,
-                    primary_keybox_attestation_allowed,
-                    Some(usage_key_id),
-                )
+                self.store_new_key(key, creation_result, user, None, true, Some(usage_key_id))
             }),
-            None => self.store_new_key(
-                key,
-                creation_result,
-                user,
-                None,
-                primary_keybox_attestation_allowed,
-                None,
-            ),
+            None => self.store_new_key(key, creation_result, user, None, true, None),
         }
         .context(ks_err!("Trying to store the new key for {user:?}"))
     }

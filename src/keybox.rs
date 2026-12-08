@@ -5,7 +5,7 @@ use std::{
     str,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, OnceLock, RwLock,
+        Mutex, OnceLock, RwLock,
     },
     time::{Duration, SystemTime},
 };

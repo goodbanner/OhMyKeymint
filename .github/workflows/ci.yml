@@ -62,6 +62,12 @@ jobs:
       run: |
         cd boringssl
         export PATH="~/.cargo/bin:$PATH"
+        # bindgen-driven clang must use the Android NDK sysroot; otherwise it
+        # falls back to the host glibc headers and fails on __float128.
+        # bindgen appends BINDGEN_EXTRA_CLANG_ARGS after the CLI `--` args, so a
+        # versioned --target here overrides the unversioned -DRUST_BINDINGS target;
+        # NDK 30 sys/cdefs.h rejects unversioned triples.
+        export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android26 --sysroot=$ANDROID_SDK_ROOT/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/sysroot/"
         $ANDROID_SDK_ROOT/cmake/4.1.2/bin/cmake -GNinja -B build \
           -DRUST_BINDINGS=aarch64-linux-android \
           -DCMAKE_SYSROOT=$ANDROID_SDK_ROOT/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/sysroot/ \

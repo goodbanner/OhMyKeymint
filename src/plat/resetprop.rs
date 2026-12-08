@@ -9,15 +9,7 @@ use std::{
 use anyhow::{anyhow, bail, Context, Result};
 use rsbinder::{hub, Status, StatusCode};
 
-mod foreground;
 mod isolated_process;
-
-pub(crate) fn runtime_duck_foreground_matches(uid: u32, packages: &[String]) -> Result<bool> {
-    if !foreground::is_duck_caller(uid, packages) {
-        return Ok(false);
-    }
-    with_helper(|helper| helper.duck_foreground_matches(uid / kmr_common::consts::AID_USER_OFFSET))
-}
 
 pub(crate) fn runtime_isolated_caller_packages(uid: u32, pid: u32) -> Result<Vec<String>> {
     if !kmr_common::consts::is_isolated_uid(uid) || pid == 0 {
@@ -456,11 +448,6 @@ struct ResetpropHelperClient {
 }
 
 impl ResetpropHelperClient {
-    fn duck_foreground_matches(&mut self, user: u32) -> Result<bool> {
-        let response = self.request(&format!("DUCK_FOREGROUND\t{user}\n"))?;
-        Ok(foreground::parse_response(&response, user))
-    }
-
     fn isolated_caller_packages(&mut self, uid: u32, pid: u32) -> Result<Vec<String>> {
         let response = self.request(&format!("ISOLATED_PACKAGES\t{uid}\t{pid}\n"))?;
         isolated_process::parse_helper_response(&response)
@@ -699,12 +686,7 @@ fn helper_loop(stream: UnixStream, command: Option<ResetpropCommand>) -> Result<
         }
 
         let trimmed = line.trim_end_matches(['\r', '\n']);
-        let response = if let Some(user) = trimmed.strip_prefix("DUCK_FOREGROUND\t") {
-            match foreground::helper_response(user) {
-                Ok(response) => response,
-                Err(error) => helper_error_response(&error),
-            }
-        } else if let Some(request) = trimmed.strip_prefix("ISOLATED_PACKAGES\t") {
+        let response = if let Some(request) = trimmed.strip_prefix("ISOLATED_PACKAGES\t") {
             match isolated_process::execute_helper_request(request) {
                 Ok(response) => response,
                 Err(error) => helper_error_response(&error),

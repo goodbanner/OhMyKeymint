@@ -40,8 +40,7 @@ not identical:
 - A valid `injector.toml` is applied to new requests without a reboot.
 - A valid `config.toml` is read automatically. The four patch-level fields,
   biometric compatibility switch, keybox-retirement switch, and three TA delay
-  ranges, and Duck foreground signer switch can take full effect without
-  restarting keymint. The field reference below states when a restart is
+  ranges can take full effect without restarting keymint. The field reference below states when a restart is
   required.
 - A malformed file saved while its component is running is rejected and the
   last valid in-memory configuration remains active.
@@ -543,8 +542,6 @@ retire_stale_keybox_bound_keys = true
 # Hide StrongBox from Android's system feature list (applies after a userspace
 # restart) and from OMK (applies when keymint restarts).
 mask_strongbox_feature = false
-# Opt-in diagnostic signer, restricted to Duck's own foreground creation requests.
-duck_foreground_keybox = false
 
 [crypto]
 # Redacted placeholders only. Keep the generated 64-character values.
@@ -712,46 +709,6 @@ the new keybox identity.
 
 The value is read when keybox-bound retirement runs, so a saved change applies
 to the next keybox reload or keymint restart.
-
-#### `duck_foreground_keybox`
-
-The default is `false`, including when this field is absent. When enabled, new
-OMK key-creation requests from `com.eltavine.duckdetector` can use the bundled
-Duck diagnostic signing material while Duck is observed in the foreground for
-the same Android user. The caller must have an ordinary app UID whose verified
-package set contains only Duck. Shared, isolated, SDK-sandbox, system and unknown
-callers keep the primary signing material. Other apps keep the primary material
-even while Duck is visible. Existing scoop and per-method interception rules
-still decide whether a request reaches OMK.
-
-The existing privileged helper lazily starts one foreground collector. It polls
-approximately once per second using the stable Binder dump interface; activity
-records take precedence over window focus. The system-wide `ResumedActivity`
-summary takes precedence over individual task and display records. If the summary
-is absent, legacy activity records must identify one unambiguous foreground app.
-Results expire after three seconds
-measured from capture start against boot time, including suspend. Unknown users,
-ambiguous records, denied dumps and unavailable or expired observations select
-the primary material. The initial request can arrive before the first snapshot;
-run a fresh scan after foreground observation becomes available. This sampled
-state is not an atomic guarantee about the screen at every request instant. Once
-started, the collector remains active until the privileged helper exits, even if
-the setting is later disabled; disabled requests immediately use the primary
-material.
-
-Selection is frozen for a creation request and its retries, and applies to TEE
-and StrongBox default device signing. It does not rewrite the primary
-`keybox.xml`, change storage UUIDs or encryption secrets, or retire keys when
-Duck enters or leaves the foreground. Existing certificates are not reissued.
-An explicitly selected `ATTEST_KEY` keeps its own private key and original chain,
-including after Duck leaves the foreground. Dedicated attestation keys created
-with the diagnostic signer are outside primary-keybox automatic retirement.
-
-The diagnostic chain contains StrongBox subject markers but uses a non-Google
-root. Enabling it does not establish Google trust, real StrongBox execution,
-Play Integrity STRONG, or a clean detector result. It does not change any
-attestation trust fields or Soter behavior. A valid saved toggle applies to new
-creation requests; requests already in progress retain their selected signer.
 
 ### `[crypto]`
 
@@ -1091,7 +1048,6 @@ empty value is valid. Its absence does not invalidate an available IMEI.
 | `[main].log_level` | Restart keymint. |
 | `[main].mask_strongbox_feature` | Restart keymint from the WebUI toggle for the OMK StrongBox level, and soft reboot the userspace before the hidden feature disappears from the system feature list. |
 | `[main].force_skip_system_biometric_hat_verification` | Applies to new checks after a valid save. |
-| `[main].duck_foreground_keybox` | Applies to new key-creation requests after a valid save; foreground observation is sampled and initially unavailable. |
 | `[main].ta_operation_delay_ms`, `ta_generation_delay_ms`, `ta_control_delay_ms` | Apply to new TA calls after a valid save; invalid ranges retain the previous configuration. |
 | All `[crypto]` fields | Restart keymint; changing values can make keys unusable. |
 | `[trust].security_patch`, `os_patchlevel`, `vendor_patchlevel`, `boot_patchlevel` | Hot-apply as a group when no other `[trust]` field changes; otherwise restart keymint. |
@@ -1134,7 +1090,6 @@ scoop = [
   "com.google.android.gsf",
   "com.google.android.gms",
   "com.android.vending",
-  "com.eltavine.duckdetector",
   "com.oplus.engineermode",
 ]
 

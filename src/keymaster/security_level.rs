@@ -188,36 +188,7 @@ impl KeystoreSecurityLevel {
         attestation_application_id: Option<&KeyAttestationApplicationId>,
     ) -> Result<KeyMintWrapper> {
         let keymint = self.keymint_for_caller(ctx)?;
-        if !crate::config::config().read().unwrap().main.duck_foreground_keybox {
-            return Ok(keymint);
-        }
-        let Ok(uid) = u32::try_from(caller_uid(ctx).0) else {
-            return Ok(keymint);
-        };
-        // The injector resolves this complete package set inside keystore2.
-        // Its provider is not necessarily reachable from the KeyMint process.
-        let packages = match attestation_application_id {
-            Some(application_id) => application_id
-                .packageInfos
-                .iter()
-                .map(|package| package.packageName.clone())
-                .collect(),
-            None => match plat_utils::package_names_for_uid(uid) {
-                Ok(packages) => packages,
-                Err(_) => return Ok(keymint),
-            },
-        };
-        if !crate::plat::resetprop::runtime_duck_foreground_matches(uid, &packages).unwrap_or(false)
-        {
-            return Ok(keymint);
-        }
-        match crate::keybox::duck_foreground_keybox() {
-            Ok(keybox) => Ok(keymint.with_scoped_keybox(keybox)),
-            Err(error) => {
-                log::warn!("Duck diagnostic signing material is unavailable: {error:#}");
-                Ok(keymint)
-            }
-        }
+        Ok(keymint)
     }
 
     fn new(security_level: SecurityLevel, id_rotation_state: IdRotationState) -> Result<Self> {

@@ -1,5 +1,4 @@
 use std::{
-    cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
@@ -182,41 +181,6 @@ pub struct KeyboxCertificateInspector {
 }
 
 const BUNDLED_KEYBOX_XML: &str = include_str!("../template/keybox.xml");
-const DUCK_KEYBOX_XML: &str = include_str!("../template/keybox-duckdetector.xml");
-
-static DUCK_KEYBOX: OnceLock<Arc<KeyBox>> = OnceLock::new();
-
-#[cfg(test)]
-mod request_tests;
-
-thread_local! {
-    static REQUEST_KEYBOX: RefCell<Option<Arc<KeyBox>>> = const { RefCell::new(None) };
-}
-
-/// Freeze the signer before creation retries, without changing the primary
-/// keybox, storage UUID or key-encryption secrets.
-pub(crate) fn duck_foreground_keybox() -> Result<Arc<KeyBox>> {
-    Ok(Arc::clone(
-        DUCK_KEYBOX.get_or_try_init(|| KeyBox::from_xml_str(DUCK_KEYBOX_XML).map(Arc::new))?,
-    ))
-}
-
-/// Synchronous TA execution only; the private guard cannot escape the closure.
-/// Enter None for ordinary requests so nesting cannot inherit a diagnostic signer.
-pub(crate) fn with_request_keybox<T>(keybox: Option<Arc<KeyBox>>, f: impl FnOnce() -> T) -> T {
-    struct Restore(Option<Arc<KeyBox>>);
-
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            REQUEST_KEYBOX.with(|slot| slot.replace(self.0.take()));
-        }
-    }
-
-    let previous = REQUEST_KEYBOX.with(|slot| slot.replace(keybox));
-    let _restore = Restore(previous);
-    f()
-}
-
 lazy_static::lazy_static! {
     pub static ref KEYBOX: RwLock<KeyBox> = RwLock::new(KeyBox::new());
     static ref KEYBOX_IO_LOCK: Mutex<()> = Mutex::new(());
@@ -1602,9 +1566,6 @@ pub struct KeyboxManager;
 
 impl RetrieveCertSigningInfo for KeyboxManager {
     fn signing_info(&self, key_type: SigningKeyType) -> Result<SigningInfoSnapshot, Error> {
-        if let Some(keybox) = REQUEST_KEYBOX.with(|slot| slot.borrow().clone()) {
-            return keybox.signing_info(key_type);
-        }
         let keybox = KEYBOX
             .read()
             .map_err(|_| kmr_common::km_err!(UnknownError, "failed to lock KEYBOX"))?;

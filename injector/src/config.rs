@@ -93,7 +93,6 @@ fn default_scoop() -> Vec<String> {
         "com.google.android.gsf",
         "com.google.android.gms",
         "com.android.vending",
-        "com.eltavine.duckdetector",
         "com.oplus.engineermode",
     ]
     .into_iter()

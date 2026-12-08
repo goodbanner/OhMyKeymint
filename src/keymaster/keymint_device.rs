@@ -16,7 +16,7 @@
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Mutex, OnceLock, RwLock,
+    Arc, Mutex, OnceLock, RwLock,
 };
 
 use crate::android::hardware::security::keymint::IKeyMintOperation::BnKeyMintOperation;
@@ -1033,11 +1033,7 @@ impl KeyMintWrapper {
     }
 
     pub fn with_patchlevels(&self, patchlevels: Option<kmr_ta::RequestPatchLevels>) -> Self {
-        Self {
-            security_level: self.security_level,
-            inner: self.inner,
-            request_patchlevels: patchlevels,
-        }
+        Self { request_patchlevels: patchlevels, ..self.clone() }
     }
 
     pub fn clear_attestation_cache(&self) {
@@ -1525,25 +1521,25 @@ pub fn apply_runtime_config_update(
     Ok(())
 }
 
-pub fn clear_initialized_attestation_caches() {
-    if let Some(wrapper) = KM_WRAPPER_TEE.get() {
-        let keymint = KeyMintWrapper {
-            security_level: SecurityLevel::TRUSTED_ENVIRONMENT,
-            inner: wrapper,
-            request_patchlevels: None,
-        };
-        keymint.clear_attestation_cache();
-    }
+    pub fn clear_initialized_attestation_caches() {
+        if let Some(wrapper) = KM_WRAPPER_TEE.get() {
+            let keymint = KeyMintWrapper {
+                security_level: SecurityLevel::TRUSTED_ENVIRONMENT,
+                inner: wrapper,
+                request_patchlevels: None,
+            };
+            keymint.clear_attestation_cache();
+        }
 
-    if let Some(wrapper) = KM_WRAPPER_STRONGBOX.get() {
-        let keymint = KeyMintWrapper {
-            security_level: SecurityLevel::STRONGBOX,
-            inner: wrapper,
-            request_patchlevels: None,
-        };
-        keymint.clear_attestation_cache();
+        if let Some(wrapper) = KM_WRAPPER_STRONGBOX.get() {
+            let keymint = KeyMintWrapper {
+                security_level: SecurityLevel::STRONGBOX,
+                inner: wrapper,
+                request_patchlevels: None,
+            };
+            keymint.clear_attestation_cache();
+        }
     }
-}
 
 fn shared_keymint_wrapper_inner(
     security_level: SecurityLevel,

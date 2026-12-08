@@ -5,7 +5,7 @@ use std::{
     str,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex, OnceLock, RwLock,
+        Arc, Mutex, OnceLock, RwLock,
     },
     time::{Duration, SystemTime},
 };
@@ -181,7 +181,6 @@ pub struct KeyboxCertificateInspector {
 }
 
 const BUNDLED_KEYBOX_XML: &str = include_str!("../template/keybox.xml");
-
 lazy_static::lazy_static! {
     pub static ref KEYBOX: RwLock<KeyBox> = RwLock::new(KeyBox::new());
     static ref KEYBOX_IO_LOCK: Mutex<()> = Mutex::new(());

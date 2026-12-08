@@ -19,8 +19,10 @@ const emit = defineEmits<{
 
 const preview = isDev()
 const enabled = ref(false)
-const savedEnabled = ref(false)
 const soterHalEnabled = ref(false)
+const soterLocalActive = ref(false)
+const policyReady = ref(false)
+const policyError = ref('')
 const status = ref<'loading' | 'ready' | 'error'>('loading')
 const errorMessage = ref('')
 const busy = ref(false)
@@ -29,8 +31,7 @@ let generation = 0
 const canApply = computed(() => !preview
   && !busy.value
   && status.value === 'ready'
-  && enabled.value !== savedEnabled.value
-  && (!enabled.value || !soterHalEnabled.value))
+  && (!enabled.value || (policyReady.value && !soterHalEnabled.value && !soterLocalActive.value)))
 
 function tr(key: string, fallback: string): string {
   const value = i18n.t(key)
@@ -44,16 +45,28 @@ async function load(): Promise<void> {
   errorMessage.value = ''
   enabled.value = false
   soterHalEnabled.value = false
+  soterLocalActive.value = false
+  policyReady.value = false
+  policyError.value = ''
   try {
     await afterPaint()
     if (currentGeneration !== generation || !props.modelValue) return
-    const [state, halState] = preview
-      ? [{ enabled: false }, { enabled: false, app_enabled: false }]
-      : await Promise.all([props.cli.getSoterBeta(), props.cli.getSoterHal()])
+    const [state, halState, localState] = await Promise.allSettled(preview
+      ? [Promise.resolve({ enabled: false }), Promise.resolve({ enabled: false, app_enabled: false }),
+          Promise.resolve({ enabled: false, apps: {} })] as const
+      : [props.cli.getSoterBeta(), props.cli.getSoterHal(), props.cli.getSoterLocal()] as const)
     if (currentGeneration !== generation || !props.modelValue) return
-    enabled.value = state.enabled
-    savedEnabled.value = state.enabled
-    soterHalEnabled.value = halState.enabled || halState.app_enabled
+    if (state.status === 'rejected') throw state.reason
+    enabled.value = state.value.enabled
+    if (halState.status === 'fulfilled' && localState.status === 'fulfilled') {
+      soterHalEnabled.value = halState.value.enabled || halState.value.app_enabled
+      soterLocalActive.value = localState.value.enabled && Object.keys(localState.value.apps).length > 0
+      policyReady.value = true
+    } else {
+      const reasons = [halState, localState].filter(result => result.status === 'rejected')
+        .map(result => String(result.reason))
+      policyError.value = `${tr('soter_beta_policy_unavailable', 'Other Soter modes could not be checked. You can still turn this experiment off; retry the checks before enabling it.')} ${reasons.join('; ')}`
+    }
     status.value = 'ready'
   } catch (error) {
     if (currentGeneration !== generation || !props.modelValue) return
@@ -84,7 +97,6 @@ async function apply(): Promise<void> {
   try {
     await afterPaint()
     await props.cli.setSoterBeta(enabled.value)
-    savedEnabled.value = enabled.value
     emit('notify', tr('soter_beta_applied', 'Settings saved; SoterServer will reconnect using the selected mode. No device reboot is needed.'))
     emit('update:modelValue', false)
   } catch (error) {
@@ -108,8 +120,12 @@ async function apply(): Promise<void> {
         {{ tr('soter_beta_warning', 'This feature is in testing and only addresses some detector checks. It does not repair TEE fingerprint functionality.') }}
       </p>
       <p>{{ tr('soter_beta_reboot', 'Install the Zygisk Next module before enabling this feature.') }}</p>
+      <p>{{ tr('soter_beta_identity', 'With local identities enabled and no assigned apps, this experiment uses the first identity CPU-ID without borrowing its keys. Without a valid identity, it keeps its own derived identifier.') }}</p>
       <p v-if="soterHalEnabled" class="soter-dialog__warning">
         {{ tr('soter_beta_mode_exclusive', 'Disable global HAL takeover and per-app remote SOTER before enabling Tencent Soter Server (Testing).') }}
+      </p>
+      <p v-if="soterLocalActive" class="soter-dialog__warning">
+        {{ tr('soter_beta_local_priority', 'Per-app local identities take priority, so this experiment is inactive. You can turn it off; a saved enabled preference resumes when local identities are turned off or all app assignments are removed.') }}
       </p>
 
       <div v-if="status === 'loading'" class="soter-dialog__loading" role="status">
@@ -124,6 +140,7 @@ async function apply(): Promise<void> {
         :disabled="busy"
       />
       <p v-if="errorMessage" class="soter-dialog__error" role="alert">{{ errorMessage }}</p>
+      <p v-if="policyError" class="soter-dialog__error" role="alert">{{ policyError }}</p>
       <p v-if="preview" class="soter-dialog__preview" role="status">
         {{ tr('soter_beta_preview', 'Preview only. Device settings cannot be saved here.') }}
       </p>
@@ -132,10 +149,10 @@ async function apply(): Promise<void> {
         <MiuixButton :disabled="busy" @click="requestClose">
           {{ tr('functional_button_cancel', 'Cancel') }}
         </MiuixButton>
-        <MiuixButton v-if="status === 'error'" type="primary" @click="load">
+        <MiuixButton v-if="status === 'error' || (status === 'ready' && !policyReady)" :disabled="busy" @click="load">
           {{ tr('functional_button_retry', 'Retry') }}
         </MiuixButton>
-        <MiuixButton v-else type="primary" :disabled="!canApply" @click="apply">
+        <MiuixButton v-if="status !== 'error'" type="primary" :disabled="!canApply" @click="apply">
           <MiuixProgressIndicator v-if="busy" type="circular" :size="18" />
           {{ tr('functional_button_apply', 'Apply') }}
         </MiuixButton>

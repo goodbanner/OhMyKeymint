@@ -22,6 +22,14 @@ ports.
     and the Soter diagnostics in `src/main.rs`
   - `SoterDialog.vue`, `SoterHalDialog.vue`, and the per-app SOTER takeover
     switch in `ApplicationsView.vue`
+- **Beta identity integration has a narrow scope.** Its shared public CPU-ID
+  snapshot, existing Beta management, local-management host-refresh wrapper and
+  Beta dialog and the local identity dialog's management-error recovery may be
+  maintained together. Preserve opcode 4 and the existing
+  state file; the new versioned companion operation yields to native local app
+  policy. Do not apply this exception to the native supervisor, remote bridge,
+  formal identity ledger, remote controls or diagnostics. An upstream global
+  Forge takeover is not an equivalent replacement.
 - **Diagnostics is a strict wire contract.** `webui/src/cli.ts` `hasOnlyKeys`
   requires the exact length and order:
   `keymint, keystore2, injector, soter, tee, strongbox, rkp_tee, rkp_strongbox,

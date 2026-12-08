@@ -531,6 +531,12 @@ function parseSupportedAbi(output: string): SupportedAbi | null {
 }
 
 export class Cli {
+  async refreshSoterHost(): Promise<void> {
+    const { keymint } = await this.#getHelperPaths()
+    const output = await this.#run(keymint, ['--webui-refresh-soter-host'], 256)
+    if (output !== 'soter_host_refreshed') throw new Error('OMK returned an unexpected Soter refresh result')
+  }
+
   async getSoterLocal(): Promise<SoterIdentityState> {
     const { keymint } = await this.#getHelperPaths()
     return this.#parseSoterLocal(await this.#run(keymint, ['--webui-get-soter-local'], 256 * 1024))

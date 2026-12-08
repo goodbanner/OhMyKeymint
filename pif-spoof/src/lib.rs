@@ -1560,11 +1560,16 @@ fn read_profile_from_companion(
 }
 
 fn read_soter_from_companion(stream: &mut std::os::unix::net::UnixStream) -> std::io::Result<bool> {
-    stream.write_all(&[4])?;
+    stream.write_all(&[pif_common::soter::BETA_SNAPSHOT_OPCODE])?;
     stream.set_read_timeout(Some(IPC_TIMEOUT))?;
-    read_soter_frame(stream)
+    let snapshot = pif_common::soter::BetaSnapshot::read_from(stream)?;
+    if snapshot.enabled {
+        ids::configure(snapshot.cpu_id)?;
+    }
+    Ok(snapshot.enabled)
 }
 
+#[cfg(test)]
 fn read_soter_frame(stream: &mut impl Read) -> std::io::Result<bool> {
     let mut length = [0u8; 4];
     stream.read_exact(&mut length)?;
@@ -1605,6 +1610,18 @@ fn companion(stream: &mut std::os::unix::net::UnixStream) {
     }
     if operation == [3] {
         strongbox_mask::serve_companion(stream);
+        return;
+    }
+    if operation == [pif_common::soter::BETA_SNAPSHOT_OPCODE] {
+        let snapshot = pif_common::soter::beta_snapshot().unwrap_or_else(|error| {
+            soter::log(&format!("Soter Beta companion rejected identity metadata: {error}"));
+            pif_common::soter::BetaSnapshot::default()
+        });
+        if let Err(error) =
+            stream.set_write_timeout(Some(IPC_TIMEOUT)).and_then(|()| snapshot.write_to(stream))
+        {
+            soter::log(&format!("Soter Beta snapshot write failed: {error}"));
+        }
         return;
     }
     if operation == [4] {

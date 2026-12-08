@@ -688,7 +688,7 @@ fn handle_webui_security_patch_command() -> Option<Result<String, String>> {
             return Some(Err(
                 "--webui-sync-security-patch requires exactly one value: auto or YYYY-MM-DD"
                     .to_string(),
-            ))
+            ));
         }
     };
     if args.next().is_some() {
@@ -716,7 +716,7 @@ fn handle_webui_security_bulletin_command() -> Option<Result<String, String>> {
         None => {
             return Some(Err(
                 "--webui-fetch-security-bulletin requires exactly one official URL".to_string()
-            ))
+            ));
         }
     };
     if args.next().is_some() {
@@ -758,7 +758,7 @@ fn handle_webui_pif_command() -> Option<Result<String, String>> {
                 None => {
                     return Some(Err(
                         "--webui-apply-pif-fingerprint requires exactly one product".to_string()
-                    ))
+                    ));
                 }
             };
             let options: Vec<String> = args.collect();
@@ -1027,6 +1027,20 @@ fn handle_webui_soter_beta_command(
                         "failed to validate Soter feature selection: {error:#}"
                     )));
                 }
+                let local = match soter_ta::identities::load() {
+                    Ok(config) => config,
+                    Err(error) => return Some(Err(error)),
+                };
+                if let Err(error) = ensure_soter_features_are_exclusive(
+                    true,
+                    Ok(local.enabled && !local.apps.is_empty()),
+                    "Tencent Soter Beta",
+                    "per-app local SOTER identities",
+                ) {
+                    return Some(Err(format!(
+                        "failed to validate Soter feature selection: {error:#}"
+                    )));
+                }
             }
             prepare_android_storage();
             Some(
@@ -1103,7 +1117,12 @@ fn handle_webui_soter_hal_command(
 
 fn main() {
     if let Some(command) = std::env::args().nth(1).filter(|value| {
-        value == "--webui-get-soter-local" || value == "--webui-set-soter-local-base64"
+        matches!(
+            value.as_str(),
+            "--webui-get-soter-local"
+                | "--webui-set-soter-local-base64"
+                | "--webui-refresh-soter-host"
+        )
     }) {
         let result = (|| -> Result<String, String> {
             if unsafe { libc::geteuid() } != 0 {
@@ -1112,6 +1131,11 @@ fn main() {
             let args: Vec<String> = std::env::args().skip(2).collect();
             if command == "--webui-get-soter-local" && args.is_empty() {
                 return soter_ta::identities::public_json();
+            }
+            if command == "--webui-refresh-soter-host" && args.is_empty() {
+                return utils::refresh_soter_host()
+                    .map(|()| "soter_host_refreshed".to_string())
+                    .map_err(|error| format!("{error:#}"));
             }
             if command == "--webui-set-soter-local-base64"
                 && args.len() == 1
@@ -1122,7 +1146,8 @@ fn main() {
                     .map_err(|_| "Invalid SOTER request encoding")?;
                 let change = serde_json::from_slice::<soter_ta::identities::Change>(&raw)
                     .map_err(|_| "Invalid SOTER management request")?;
-                return soter_ta::identities::change(change);
+                return soter_beta::change_local_identity(change)
+                    .map_err(|error| format!("{error:#}"));
             }
             Err("Invalid SOTER command arguments".into())
         })();
@@ -1263,7 +1288,9 @@ fn run() -> Result<()> {
     info!("starting OhMyKeymint");
 
     if let Err(error) = security_patch::prepare_startup(&config_file, &security_patch_lock) {
-        warn!("failed to prepare synchronized security-patch properties; continuing startup: {error:#}");
+        warn!(
+            "failed to prepare synchronized security-patch properties; continuing startup: {error:#}"
+        );
     }
 
     info!("initial process state");

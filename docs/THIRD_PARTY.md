@@ -180,6 +180,11 @@ LSPlant test dependency io.github.vvb2060.ndk:dobby:1.2 (Apache-2.0), with
 org.lsposed.libcxx:libcxx:30.0.16248370 (Apache-2.0 WITH LLVM-exception).
 scripts/build_engineer_bridge.py pins source revisions and archive SHA-256
 digests. Dependencies are cached under target and are never fetched on-device.
+HTTP 429 responses allow at most four total attempts with 5/10/20-second
+backoff. A valid Retry-After value can extend a delay up to 60 seconds;
+longer waits and other HTTP errors stop the build. Cached and downloaded
+bytes must match the same pinned digest before use. CI shares only the
+pinned archives and license download, not extracted dependency trees.
 The generated callback and C++ glue only replace the selected engineering
 application's display result, not hardware-key state or attestation validation.
 

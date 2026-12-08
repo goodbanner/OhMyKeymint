@@ -1040,6 +1040,10 @@ impl KeyMintWrapper {
         self.inner.keymint.lock().unwrap().clear_attestation_cache();
     }
 
+    pub fn uses_scoped_keybox(&self) -> bool {
+        self.security_level == SecurityLevel::Strongbox
+    }
+
     pub fn localize_auth_token(&self, auth_token: &HardwareAuthToken) -> Result<HardwareAuthToken> {
         let km_token = auth_token.to_km().context(err!("invalid auth token fields"))?;
         let mac_input = kmr_ta::hardware_auth_token_mac_input(&km_token)

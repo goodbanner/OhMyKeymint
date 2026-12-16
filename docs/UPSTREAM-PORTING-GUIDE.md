@@ -46,14 +46,14 @@ ports.
 
 ## Current baseline
 
-The synchronized upstream baseline is pinned to `63f2201`:
+The synchronized upstream baseline is pinned to `8154d0f`:
 
 | | Repository | HEAD |
 |---|---|---|
-| upstream | `ITxiao6666/CustomMyKeymint` | `63f2201d337110fbe8f6f8b1a74f93bc9d525f08` |
+| upstream | `ITxiao6666/CustomMyKeymint` | `8154d0f6d43a2ccb9aa77ae74859505d065ad6b8` |
 | target | `goodbanner/OhMyKeymint` | `master`, preserving the target-specific differences listed above |
 
-The next port uses `63f2201..<new upstream HEAD>` and applies only that
+The next port uses `8154d0f..<new upstream HEAD>` and applies only that
 increment. Record the current target HEAD and worktree status at the start of
 each port; a baseline entry does not establish that a local checkout is clean.
 
@@ -67,8 +67,8 @@ alone are insufficient.
 `package.metadata.upstream.release-tag`. The packaging script derives the module
 version and versionCode from that tag rather than the fork's commit count.
 The tag's version must match `package.version`; invalid metadata stops the build.
-The current tag is `v1.4.6-290-63f2201`, giving release module version
-`1.4.6 (290-63f2201-release)` and versionCode `290`. Debug packages use the same
+The current tag is `v1.4.6-299-8154d0f`, giving release module version
+`1.4.6 (299-8154d0f-release)` and versionCode `299`. Debug packages use the same
 identity with the `debug` suffix.
 
 Keep the upstream tag name when tagging a synchronized target commit. Its hash
@@ -89,8 +89,8 @@ count or release pin when publishing or editing a release.
    record both HEADs. Refetch/reset only with the owner's approval.
 2. **Enumerate the increment.**
    ```sh
-   git -C "$UPSTREAM_CHECKOUT" log --oneline 63f2201..HEAD
-   git -C "$UPSTREAM_CHECKOUT" diff --stat 63f2201..HEAD
+   git -C "$UPSTREAM_CHECKOUT" log --oneline 8154d0f..HEAD
+   git -C "$UPSTREAM_CHECKOUT" diff --stat 8154d0f..HEAD
    ```
    Read each commit diff in full before touching the target.
 3. **Classify every hunk:** `PORT`, `SKIP-SOTER`, `SKIP-BRAND`,

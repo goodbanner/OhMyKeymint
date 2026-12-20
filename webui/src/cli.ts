@@ -7,6 +7,7 @@ import {
 } from './security_patch'
 
 const MODULE_ROOT = '/data/adb/modules/oh_my_keymint'
+const RKP_VB_SCRIPT = `${MODULE_ROOT}/rkpvb/rkpvb_lkm.sh`
 const HOT_UPDATE_ROOT = '/data/adb/omk'
 const SUPPORTED_ABIS = ['arm64-v8a', 'x86_64'] as const
 type SupportedAbi = typeof SUPPORTED_ABIS[number]
@@ -72,6 +73,17 @@ export interface SoterHalState {
   uid_map: string
   app_enabled: boolean
   app_targets: string[]
+}
+export interface RkpVbStatus {
+  supported: boolean
+  enabled: boolean
+  loaded: boolean
+  state: string
+  kmi: string
+  release: string
+  apps: number
+  patched: number | null
+  boot: string
 }
 export interface SoterIdentityState {
   version: number
@@ -509,6 +521,21 @@ function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`
 }
 
+function parseRkpVbFields(output: string): Record<string, string> {
+  const fields: Record<string, string> = {}
+  for (const line of output.split('\n')) {
+    const separator = line.indexOf('=')
+    if (separator > 0 && line.startsWith('RKPVB_')) {
+      fields[line.slice(0, separator)] = line.slice(separator + 1)
+    }
+  }
+  return fields
+}
+
+function parseRkpVbCount(value: string | undefined): number | null {
+  return value !== undefined && /^\d+$/.test(value) ? Number(value) : null
+}
+
 function normalizeAbiToken(value: string): SupportedAbi | null {
   switch (value.trim()) {
     case 'arm64-v8a':
@@ -644,6 +671,77 @@ export class Cli {
       }
     }
     return persisted
+  }
+
+  async #runRkpVb(args: string[]): Promise<{ errno: number, stdout: string, stderr: string }> {
+    const command = [RKP_VB_SCRIPT, ...args].map(shellQuote).join(' ')
+    return await exec(`/system/bin/sh -c ${shellQuote(command)}`)
+  }
+
+  async getRkpVbStatus(): Promise<RkpVbStatus> {
+    const result = await this.#runRkpVb(['status'])
+    const fields = parseRkpVbFields(result.stdout)
+    const state = fields.RKPVB_STATE
+    if (!state) {
+      throw new Error(result.stderr.trim() || result.stdout.trim() || `RKP vb_state status failed (exit ${result.errno})`)
+    }
+    const apps = fields.RKPVB_APPS !== undefined ? parseRkpVbCount(fields.RKPVB_APPS) : 0
+    return {
+      supported: fields.RKPVB_SUPPORTED === '1',
+      enabled: fields.RKPVB_AUTO === '1',
+      loaded: state === 'loaded',
+      state,
+      kmi: fields.RKPVB_KMI ?? '',
+      release: fields.RKPVB_RELEASE ?? '',
+      apps: apps ?? 0,
+      patched: parseRkpVbCount(fields.RKPVB_PATCHED),
+      boot: fields.RKPVB_BOOT ?? 'none',
+    }
+  }
+
+  async getRkpVbApps(): Promise<string[]> {
+    const result = await this.#runRkpVb(['apps-list'])
+    if (result.errno !== 0) {
+      throw new Error(result.stderr.trim() || result.stdout.trim() || `RKP vb_state app list failed (exit ${result.errno})`)
+    }
+    const apps: string[] = []
+    for (const line of result.stdout.split('\n')) {
+      const value = line.trim()
+      if (value && isValidPackageName(value) && !apps.includes(value)) apps.push(value)
+    }
+    return apps
+  }
+
+  async setRkpVbEnabled(enabled: boolean): Promise<RkpVbStatus> {
+    const result = await this.#runRkpVb([enabled ? 'enable' : 'disable'])
+    const fields = parseRkpVbFields(result.stdout)
+    const marker = enabled ? fields.RKPVB_ENABLE : fields.RKPVB_DISABLE
+    if (result.errno !== 0 || marker !== 'ok') {
+      const reason = fields.RKPVB_STATE || marker || result.stderr.trim() || result.stdout.trim()
+        || `RKP vb_state ${enabled ? 'enable' : 'disable'} failed (exit ${result.errno})`
+      throw new Error(reason)
+    }
+    return this.getRkpVbStatus()
+  }
+
+  async setRkpVbApp(packageName: string, enabled: boolean): Promise<string[]> {
+    if (!isValidPackageName(packageName)) throw new Error('Invalid RKP vb_state package name')
+    const result = await this.#runRkpVb([enabled ? 'apps-add' : 'apps-remove', packageName])
+    const fields = parseRkpVbFields(result.stdout)
+    if (result.errno !== 0 || fields.RKPVB_APPS_SAVE !== 'ok') {
+      const reason = fields.RKPVB_APPS_SAVE || result.stderr.trim() || result.stdout.trim()
+        || `RKP vb_state app selection failed (exit ${result.errno})`
+      throw new Error(reason)
+    }
+    return this.getRkpVbApps()
+  }
+
+  async clearRkpVbApps(): Promise<void> {
+    const result = await this.#runRkpVb(['apps-clear'])
+    const fields = parseRkpVbFields(result.stdout)
+    if (result.errno !== 0 || fields.RKPVB_APPS_SAVE !== 'ok') {
+      throw new Error(fields.RKPVB_APPS_SAVE || result.stderr.trim() || result.stdout.trim() || 'Unable to clear RKP vb_state app selection')
+    }
   }
 
   #helperPaths: Promise<HelperPaths> | null = null

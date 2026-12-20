@@ -27,7 +27,7 @@ import {
   Update,
 } from 'miuix-vue/icons'
 import type { AppEntry, AppList } from '../app_list/app_list'
-import type { Cli, SoterHalState } from '../cli'
+import type { Cli, RkpVbStatus, SoterHalState } from '../cli'
 import { i18n } from '../i18n'
 import { isDev } from '../utils/dev'
 import SoterIdentityDialog from './SoterIdentityDialog.vue'
@@ -197,6 +197,11 @@ const identityTarget = ref('')
 const identityLabel = ref('')
 const identityBatchTargets = ref<string[] | undefined>()
 const identityDialog = ref<InstanceType<typeof SoterIdentityDialog> | null>(null)
+const rkpStatus = ref<RkpVbStatus | null>(null)
+const rkpApps = ref<Set<string>>(new Set())
+const rkpLoading = ref(false)
+const rkpBusy = ref(false)
+const rkpError = ref('')
 // Per-app remote SOTER state is read on demand and saved immediately, so it is
 // kept separate from the OMK selection that only commits on Save.
 const soterSelection = ref<Pick<SoterHalState, 'enabled' | 'remote_enabled' | 'app_enabled' | 'app_targets'> | null>(null)
@@ -258,6 +263,88 @@ const appSoterSelected = computed(() => {
   if (!app) return false
   return soterSelection.value?.app_targets.includes(app.targetKey) === true
 })
+const appRkpSelected = computed(() => activeApp.value !== null && rkpApps.value.has(activeApp.value.packageName))
+const rkpSummary = computed(() => {
+  if (rkpLoading.value && rkpStatus.value === null) return '…'
+  if (rkpError.value) {
+    return translate('rkp_vb_unavailable', 'RKP vb_state kernel patch unavailable: %s').replace('%s', rkpError.value)
+  }
+  const status = rkpStatus.value
+  if (!status) return ''
+  if (!status.supported) {
+    return translate('rkp_vb_unsupported', 'No RKP vb_state kernel object matches this ABI and kernel release.')
+  }
+  if (!status.enabled) {
+    return translate('rkp_vb_disabled', 'Turn on to make Duck Detector and the selected apps read a green RKP boot state in their own process.')
+  }
+  if (status.loaded) {
+    let text = translate('rkp_vb_loaded', 'Active for Duck Detector and %d selected app(s).')
+      .replace('%d', String(status.apps))
+    if (status.patched !== null) {
+      text += ' ' + translate('rkp_vb_patched', '%s %d rewrite(s) since the object loaded.')
+        .replace('%s', status.state)
+        .replace('%d', String(status.patched))
+    }
+    return text
+  }
+  return translate('rkp_vb_boot', 'Enabled; the kernel patch loads at boot.')
+})
+
+async function loadRkpVb(): Promise<void> {
+  if (rkpLoading.value) return
+  rkpLoading.value = true
+  rkpError.value = ''
+  try {
+    const [status, apps] = await Promise.all([props.cli.getRkpVbStatus(), props.cli.getRkpVbApps()])
+    rkpStatus.value = status
+    rkpApps.value = new Set(apps)
+  } catch (error) {
+    rkpStatus.value = null
+    rkpError.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    rkpLoading.value = false
+  }
+}
+
+async function setRkpVbEnabled(enabled: boolean): Promise<void> {
+  if (rkpBusy.value || rkpLoading.value || props.loading || props.saving) return
+  rkpBusy.value = true
+  rkpError.value = ''
+  try {
+    rkpStatus.value = await props.cli.setRkpVbEnabled(enabled)
+    void showSnackbar({
+      message: translate('rkp_vb_saved', 'RKP vb_state setting saved'),
+    })
+  } catch (error) {
+    rkpError.value = error instanceof Error ? error.message : String(error)
+    void showSnackbar({
+      message: translate('rkp_vb_unavailable', 'RKP vb_state kernel patch unavailable: %s').replace('%s', rkpError.value),
+      duration: 6000,
+    })
+    void loadRkpVb()
+  } finally {
+    rkpBusy.value = false
+  }
+}
+
+async function setAppRkp(enabled: boolean): Promise<void> {
+  const app = activeApp.value
+  if (!app || rkpBusy.value || rkpLoading.value || props.loading || props.saving) return
+  rkpBusy.value = true
+  rkpError.value = ''
+  try {
+    rkpApps.value = new Set(await props.cli.setRkpVbApp(app.packageName, enabled))
+    rkpStatus.value = await props.cli.getRkpVbStatus()
+    void showSnackbar({ message: translate('rkp_vb_app_saved', 'App RKP vb_state selection saved') })
+  } catch (error) {
+    rkpError.value = error instanceof Error ? error.message : String(error)
+    void showSnackbar({ message: rkpError.value, duration: 6000 })
+    void loadRkpVb()
+  } finally {
+    rkpBusy.value = false
+  }
+}
+
 const appSoterReady = computed(() => soterSelection.value?.app_enabled === true
   && soterSelection.value?.remote_enabled === true)
 
@@ -321,6 +408,7 @@ watch([menuOpen, sortOpen, profileMenuOpen, selectedApp, identityOpen], ([menu, 
 
 watch(() => props.active, active => {
   if (active && !autoAddLoaded.value && !autoAddLoading.value) void loadAutoAdd()
+  if (active) void loadRkpVb()
 }, { immediate: true })
 let renderFrame = 0
 let renderTimer = 0
@@ -602,6 +690,20 @@ defineExpose({ dismissOverlay, hasOverlay })
         <MiuixButton v-if="saveError" @click="props.saveSelection">{{ translate('functional_button_retry', 'Retry') }}</MiuixButton>
       </div>
 
+      <MiuixCard class="applications-rkp-card" press-feedback="none">
+        <MiuixSwitchPreference
+          :model-value="rkpStatus?.enabled === true"
+          :disabled="rkpLoading || rkpBusy || loading || saving || rkpStatus?.supported !== true"
+          :title="translate('rkp_vb_title', 'RKP map[8] boot state to green (kernel)')"
+          :summary="rkpSummary"
+          @update:model-value="setRkpVbEnabled"
+        >
+          <template #start>
+            <span class="applications-rkp-card__icon"><MiuixIcon :icon="Tune" :size="22" /></span>
+          </template>
+        </MiuixSwitchPreference>
+      </MiuixCard>
+
       <div v-if="initialLoading" class="applications-empty" role="status">
         <MiuixProgressIndicator type="circular" :size="32" />
       </div>
@@ -706,6 +808,19 @@ defineExpose({ dismissOverlay, hasOverlay })
           :title="translate('app_omk_scope_title', 'OMK app scope')"
           @update:model-value="setApplicationEnabled"
         />
+      </MiuixCard>
+
+      <MiuixCard class="application-profile__section" press-feedback="none">
+        <MiuixSwitchPreference
+          :model-value="appRkpSelected"
+          :disabled="loading || saving || rkpBusy || rkpLoading || rkpStatus?.supported !== true"
+          :title="translate('rkp_vb_app_title', 'RKP map[8] boot state to green')"
+          :summary="translate('rkp_vb_app_summary', 'Make this app read a green RKP verified-boot state in its own process (kernel patch).')"
+          @update:model-value="setAppRkp"
+        />
+        <p v-if="rkpError" class="application-profile__note application-profile__note--warning" role="status">
+          {{ translate('rkp_vb_unavailable', 'RKP vb_state kernel patch unavailable: %s').replace('%s', rkpError) }}
+        </p>
       </MiuixCard>
 
       <MiuixCard class="application-profile__section" press-feedback="none">
@@ -836,6 +951,8 @@ defineExpose({ dismissOverlay, hasOverlay })
 .application-profile__identity-text strong { font-size: 17px; font-weight: 650; }
 .application-profile__identity-text span { overflow: hidden; color: var(--m-color-on-surface-variant-summary); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
 .application-profile__uid { flex: none; padding: 3px 9px; border-radius: 999px; color: var(--m-color-primary); background: color-mix(in srgb, var(--m-color-primary) 12%, transparent); font-size: 11px; font-weight: 700; }
+.applications-rkp-card { margin: 0 16px 10px; overflow: hidden; border-radius: 18px; background: var(--m-color-surface-container-low, var(--m-color-surface-container)); }
+.applications-rkp-card__icon { display: grid; width: 30px; place-items: center; color: var(--m-color-on-surface-variant-summary); }
 .application-profile__section { margin: 0 16px 10px; overflow: hidden; border-radius: 18px; background: var(--m-color-surface-container-low, var(--m-color-surface-container)); }
 .application-profile__note { margin: 0; padding: 0 16px 12px; color: var(--m-color-on-surface-variant); font-size: 13px; line-height: 1.45; }
 .application-profile__note--warning { color: var(--m-color-error, #b3261e); }

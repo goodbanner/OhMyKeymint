@@ -72,6 +72,7 @@ extract "$ZIPFILE" 'soterta.sh'      "$MODPATH"
 extract "$ZIPFILE" 'injector.toml'   "$MODPATH"
 extract "$ZIPFILE" 'keybox.xml'      "$MODPATH"
 extract "$ZIPFILE" 'webroot.manifest' "$MODPATH"
+extract "$ZIPFILE" 'rkpvb.manifest'   "$MODPATH"
 
 while IFS= read -r asset || [ -n "$asset" ]; do
   case "$asset" in
@@ -81,12 +82,25 @@ while IFS= read -r asset || [ -n "$asset" ]; do
   extract "$ZIPFILE" "$asset" "$MODPATH"
 done < "$MODPATH/webroot.manifest"
 
+while IFS= read -r asset || [ -n "$asset" ]; do
+  case "$asset" in
+    rkpvb/*) ;;
+    *) abort "! Invalid RKP asset path: $asset" ;;
+  esac
+  extract "$ZIPFILE" "$asset" "$MODPATH"
+done < "$MODPATH/rkpvb.manifest"
+
 chmod 755 "$MODPATH/daemon" "$MODPATH/daemon-injector" \
   "$MODPATH/post-fs-data.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.sh" \
   "$MODPATH/soterta.sh"
 find "$MODPATH/webroot" -type d -exec chmod 0755 {} \;
 find "$MODPATH/webroot" -type f -exec chmod 0644 {} \;
 chmod 0644 "$MODPATH/webroot.manifest"
+chmod 755 "$MODPATH/rkpvb/rkpvb_lkm.sh" "$MODPATH/rkpvb/lkmloader" \
+  "$MODPATH/rkpvb/helper/arm64-v8a/rkpvb_va"
+find "$MODPATH/rkpvb" -type d -exec chmod 0755 {} \;
+find "$MODPATH/rkpvb/ko" -type f -exec chmod 0644 {} \;
+chmod 0644 "$MODPATH/rkpvb/LICENSE" "$MODPATH/rkpvb.manifest"
 
 
 if [ "$ARCH" = "x64" ] || [ "$ARCH" = "x86_64" ]; then

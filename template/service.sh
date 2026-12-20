@@ -157,3 +157,12 @@ setprop persist.logd.size.main ""
 if [ -n "$RESETPROP_BIN" ] && [ -n "$("$RESETPROP_BIN" ro.kernel.qemu)" ]; then
   "$RESETPROP_BIN" ro.kernel.qemu ""
 fi
+
+# RKP map[8] boot-state kernel patch (opt-in from the WebUI app management page).
+# Runs late, after zygote64 is available, and retries briefly when zygote or the
+# Duck Detector uid is not ready yet.
+RKP_VB_SCRIPT="$MODDIR/rkpvb/rkpvb_lkm.sh"
+RKP_VB_AUTO=/data/misc/keystore/omk/data/rkp_vb/auto
+if [ -x "$RKP_VB_SCRIPT" ] && [ -f "$RKP_VB_AUTO" ]; then
+  ( sh "$RKP_VB_SCRIPT" boot </dev/null >/dev/null 2>&1 & )
+fi

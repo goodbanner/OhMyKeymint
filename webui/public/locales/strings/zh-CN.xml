@@ -401,4 +401,15 @@
     <string name="soter_app_load_error">无法读取 APP 的 SOTER 设置，请确认已安装的模块是最新版本。</string>
     <string name="soter_app_save_error">无法确认 APP 的 SOTER 设置已保存，请重试读取当前状态。</string>
     <string name="soter_beta_applied">设置已保存，SoterServer 将按所选模式重新连接，无需重启手机。</string>
+    <string name="rkp_vb_title">RKP map[8] 启动状态伪装为 green（内核）</string>
+    <string name="rkp_vb_unavailable">RKP vb_state 内核补丁不可用：%s</string>
+    <string name="rkp_vb_unsupported">没有与当前 ABI 和内核版本匹配的 RKP vb_state 内核对象。</string>
+    <string name="rkp_vb_disabled">开启后，Duck Detector 和所选应用会在各自进程中读到 green 的 RKP 启动状态。</string>
+    <string name="rkp_vb_loaded">已对 Duck Detector 和 %d 个所选应用生效。</string>
+    <string name="rkp_vb_patched">%s 内核对象加载以来已改写 %d 次。</string>
+    <string name="rkp_vb_boot">已开启；内核补丁会在开机时加载。</string>
+    <string name="rkp_vb_app_title">RKP map[8] 启动状态伪装为 green</string>
+    <string name="rkp_vb_app_summary">让此应用在自身进程中读到 green 的 RKP 验证启动状态（内核补丁）。</string>
+    <string name="rkp_vb_saved">RKP vb_state 设置已保存</string>
+    <string name="rkp_vb_app_saved">应用 RKP vb_state 选择已保存</string>
 </resources>

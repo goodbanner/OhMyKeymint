@@ -1,0 +1,19 @@
+RKP vb_state kernel patch
+=========================
+
+The kernel object, VA helper, loader and adapted loader script under
+template/rkpvb/ come from:
+
+  RKP-Mfr-Auto-Match v0.4.8
+  https://github.com/Najip/RKP-Mfr-Auto-Match
+  Author: Najip
+
+The kernel module files in third_party/rkpvb/lkm/ carry SPDX-License-Identifier:
+GPL-2.0. The project is distributed under GPL-3.0-only; the adapted loader
+script and the lkmloader helper are GPL-3.0 (see third_party/rkpvb/README.md).
+The GPL-3.0 license text is shipped as template/rkpvb/LICENSE.
+
+Upstream kernel and helper sources are kept in third_party/rkpvb/lkm/ and the
+lkmloader source in third_party/rkpvb/lkmloader/ for reference and rebuilds.
+The kernel side rewrites only what the selected apps read for the RKP
+ProvisioningInfo vb_state; signed certificate bytes are not modified.

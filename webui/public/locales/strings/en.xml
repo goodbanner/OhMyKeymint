@@ -401,4 +401,15 @@
     <string name="soter_app_load_error">Unable to read app SOTER settings. Check that the installed module is up to date.</string>
     <string name="soter_app_save_error">Unable to save this app SOTER selection. Retry to read the current setting.</string>
     <string name="soter_beta_applied">Settings saved; SoterServer will reconnect using the selected mode. No device reboot is needed.</string>
+    <string name="rkp_vb_title">RKP map[8] boot state to green (kernel)</string>
+    <string name="rkp_vb_unavailable">RKP vb_state kernel patch unavailable: %s</string>
+    <string name="rkp_vb_unsupported">No RKP vb_state kernel object matches this ABI and kernel release.</string>
+    <string name="rkp_vb_disabled">Turn on to make Duck Detector and the selected apps read a green RKP boot state in their own process.</string>
+    <string name="rkp_vb_loaded">Active for Duck Detector and %d selected app(s).</string>
+    <string name="rkp_vb_patched">%s %d rewrite(s) since the object loaded.</string>
+    <string name="rkp_vb_boot">Enabled; the kernel patch loads at boot.</string>
+    <string name="rkp_vb_app_title">RKP map[8] boot state to green</string>
+    <string name="rkp_vb_app_summary">Make this app read a green RKP verified-boot state in its own process (kernel patch).</string>
+    <string name="rkp_vb_saved">RKP vb_state setting saved</string>
+    <string name="rkp_vb_app_saved">App RKP vb_state selection saved</string>
 </resources>

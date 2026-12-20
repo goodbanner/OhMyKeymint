@@ -61,6 +61,9 @@ REQUIRED_TEMPLATE_FILES = (
     "service.sh",
     "soterta.sh",
     "verify.sh",
+    "rkpvb/rkpvb_lkm.sh",
+    "rkpvb.manifest",
+    "THIRD_PARTY_LICENSES/RKP-Mfr-Auto-Match.txt",
     "webroot",
 )
 

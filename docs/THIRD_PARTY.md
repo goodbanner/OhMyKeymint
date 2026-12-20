@@ -131,6 +131,21 @@ explicit persistent-write confirmation and uses only the device's existing
 Keybox material or RKP CSR-format change is included. The output is a vendor
 tool completion report, not proof of successful Google provisioning.
 
+## RKP map[8] vb_state kernel patch
+
+The optional **RKP map[8] boot state to green** kernel patch under
+`template/rkpvb/` comes from
+[Najip/RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match) v0.4.8
+(commit `5ecd4641fe77a75a74fbfe10b681d999bf6454cd`), licensed under GPL-3.0,
+with the kernel module sources under GPL-2.0 and the `lkmloader` helper from
+[maxsteeel/lkmloader](https://github.com/maxsteeel/lkmloader) at commit
+`3eb5767fb6c74c2a0cac92cf44111bbdb8b8df55` (GPL-3.0). OMK's WebUI toggle and
+boot hook drive the upstream-compatible loader script; the kernel object only
+changes what selected apps read for the RKP ProvisioningInfo `vb_state`, not the
+signed certificate. Exact upstream sources and build notes are in
+`third_party/rkpvb/`; attribution is shipped in
+`THIRD_PARTY_LICENSES/RKP-Mfr-Auto-Match.txt`.
+
 ## Local device RKP issuer
 
 The local RKP protocol, CBOR/DICE verification, native KeymasterUtils ABI and

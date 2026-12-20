@@ -1,0 +1,13 @@
+# One object: the Duck-only RKP vb_state patch.
+obj-m += rkpvb.o
+
+# Keep the symbol table small and the build warning-clean. CONFIG_KSU is passed
+# on the make line by CI (CONFIG_KSU=m) only so the DDK container's defconfig is
+# happy; this module does not use KernelSU symbols.
+ccflags-y += -Wall
+# Our -Wall comes after the kernel's own flags (and after KCFLAGS), so it turns
+# -Wunused-but-set-variable back on for the KMI's headers: android13-5.10's
+# mmzone.h then fails the GKI -Werror. Switch it off again here, after -Wall, and
+# only where the compiler knows the option (android12-5.10's clang does not, and
+# an unknown -Wno- option is itself an error under -Werror).
+ccflags-y += $(call cc-disable-warning,unused-but-set-variable)

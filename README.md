@@ -23,6 +23,7 @@ Zygisk 相关功能需另行安装并启用 Zygisk Next。
 - WebUI 可选的系统级 StrongBox 功能掩码。
 - 运行状态诊断、主题与语言设置。
 - SOTER 本地随机身份、按应用选择与 32/36 位 CPU-ID 覆盖。
+- 可选的 RKP map[8] 启动状态内核补丁，仅对 Duck Detector 与所选应用生效，不修改签名证书。
 
 Keybox 至少需要一个完整的 RSA 或 EC 条目，私钥必须与证书链匹配。
 仅含 EC 条目时，RSA 密钥的认证证书也使用该 EC 私钥和证书链签名。

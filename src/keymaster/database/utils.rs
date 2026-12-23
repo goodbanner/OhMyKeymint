@@ -202,9 +202,9 @@ macro_rules! impl_metadata {
         }
 
         impl rusqlite::types::ToSql for $entry {
-            fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
+            fn to_sql(&self, a: rusqlite::types::Assign) -> rusqlite::Result<()> {
                 match self {
-                    $($entry::$vname(v) => v.to_sql(),)*
+                    $($entry::$vname(v) => v.to_sql(a),)*
                 }
             }
         }

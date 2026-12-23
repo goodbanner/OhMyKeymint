@@ -30,7 +30,7 @@ use crate::selinux::{self, implement_class, Backend, ClassPermission};
 use crate::top::qwq2333::ohmykeymint::CallerInfo::CallerInfo;
 use anyhow::Context as AnyhowContext;
 use kmr_common::consts::{AID_KEYSTORE, AID_ROOT};
-use rsbinder::{calling_caller, hub, thread_state::CallingContext, Caller, Status};
+use rsbinder::{calling_caller, hub, Caller, CallingContext, Status};
 use std::cmp::PartialEq;
 use std::convert::From;
 use std::ffi::{CStr, CString};
@@ -303,7 +303,7 @@ impl IntoIterator for KeyPermSet {
 
 pub(crate) fn resolve_caller_info(ctx: Option<&CallerInfo>) -> CallerInfo {
     ctx.cloned().unwrap_or_else(|| {
-        let calling = CallingContext::default();
+        let calling = CallingContext::current();
         CallerInfo {
             uid: i64::from(calling.uid),
             sid: calling.sid.map(|sid| sid.to_string_lossy().into_owned()).unwrap_or_default(),

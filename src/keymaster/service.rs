@@ -52,7 +52,7 @@ use crate::top::qwq2333::ohmykeymint::IOhMySecurityLevel::IOhMySecurityLevel;
 use crate::watchdog as wd;
 use anyhow::{Context, Result};
 use log::debug;
-use rsbinder::thread_state::CallingContext;
+use rsbinder::CallingContext;
 use rsbinder::{Status, Strong};
 
 /// Implementation of the IKeystoreService.
@@ -483,7 +483,7 @@ impl KeystoreService {
 }
 
 fn calling_uid(ctx: Option<&CallerInfo>) -> AppUid {
-    AppUid(ctx.map(|ctx| ctx.uid).unwrap_or(CallingContext::default().uid.into()))
+    AppUid(ctx.map(|ctx| ctx.uid).unwrap_or(CallingContext::current().uid.into()))
 }
 
 impl rsbinder::Interface for KeystoreService {}

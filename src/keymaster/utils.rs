@@ -1117,7 +1117,7 @@ pub(crate) fn get_interface_once<T: FromIBinder + ?Sized>(
             // Keep the transport cause distinguishable from "not registered": a refused or
             // otherwise failed lookup must not read as a missing service.
             warn!("event=service_lookup_failed service={name} code={code:?}");
-            return Err(code);
+            return Err(code.into());
         }
     };
     FromIBinder::try_from(binder)

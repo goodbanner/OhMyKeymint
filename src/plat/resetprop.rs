@@ -103,8 +103,8 @@ pub struct TelephonyFeatures {
 #[error("service {0} unavailable")]
 pub(crate) struct BinderServiceUnavailable(pub(crate) String);
 
-fn require_binder_service<T>(name: &str, lookup: rsbinder::Result<Option<T>>) -> Result<T> {
-    match lookup {
+fn require_binder_service<T>(name: &str, lookup: rsbinder::Result<Option<T>, rsbinder::Status>) -> Result<T> {
+    match lookup.map_err(StatusCode::from) {
         Ok(Some(service)) => Ok(service),
         Ok(None) | Err(StatusCode::DeadObject) | Err(StatusCode::NotEnoughData) => {
             Err(BinderServiceUnavailable(name.to_string()).into())
@@ -1084,8 +1084,11 @@ mod tests {
     fn service_lookup_only_retries_missing_or_transport_failures() {
         assert_eq!(require_binder_service(PHONE_SERVICE, Ok(Some(7_u8))).unwrap(), 7);
 
-        let unavailable: [rsbinder::Result<Option<()>>; 3] =
-            [Ok(None), Err(StatusCode::DeadObject), Err(StatusCode::NotEnoughData)];
+        let unavailable: [rsbinder::Result<Option<()>, rsbinder::Status>; 3] = [
+            Ok(None),
+            Err(Status::from(StatusCode::DeadObject)),
+            Err(Status::from(StatusCode::NotEnoughData)),
+        ];
         for lookup in unavailable {
             let error = require_binder_service(PHONE_SERVICE, lookup).unwrap_err();
             assert!(is_binder_service_unavailable(&error));
@@ -1100,7 +1103,8 @@ mod tests {
             StatusCode::TimedOut,
             StatusCode::RpcError,
         ] {
-            let error = require_binder_service::<()>(PHONE_SERVICE, Err(status)).unwrap_err();
+            let error = require_binder_service::<()>(PHONE_SERVICE, Err(Status::from(status)))
+                .unwrap_err();
             assert!(!is_binder_service_unavailable(&error));
             assert!(error.chain().any(|cause| cause.downcast_ref::<StatusCode>() == Some(&status)));
             assert!(helper_error_response(&error).starts_with("ERR\t"));

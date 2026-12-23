@@ -24,7 +24,7 @@
 use super::*;
 use crate::keymaster::error::tests;
 use anyhow::Result;
-use rusqlite::types::ToSql;
+use rusqlite::types::{Null, ToSql};
 use rusqlite::{params, Connection};
 
 /// Test initializing a KeyParameter (with key parameter value corresponding to an enum of i32)

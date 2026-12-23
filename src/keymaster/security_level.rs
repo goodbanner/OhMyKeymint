@@ -77,7 +77,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use rsbinder as binder;
-use rsbinder::thread_state::CallingContext;
+use rsbinder::CallingContext;
 use rsbinder::{Status, Strong};
 
 /// The fallback limit on the number of keys per app.  All apps must stay within this limit.
@@ -1317,7 +1317,7 @@ fn is_keybox_bound_attestation_key(
 }
 
 fn caller_uid(ctx: Option<&CallerInfo>) -> AppUid {
-    AppUid(ctx.map(|ctx| ctx.uid).unwrap_or_else(|| CallingContext::default().uid.into()))
+    AppUid(ctx.map(|ctx| ctx.uid).unwrap_or_else(|| CallingContext::current().uid.into()))
 }
 
 impl binder::Interface for AospSecurityLevelWrapper {}

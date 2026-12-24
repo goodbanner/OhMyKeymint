@@ -227,8 +227,7 @@ fn rpc_cache_serializes_connection_and_preserves_new_client_after_reentrant_fail
     server
         .add_service(rpc::AUTHORIZATION_SERVICE, rsbinder::Binder::new(AuthStub).as_binder())
         .unwrap();
-    let _server =
-        TestServer { accept: Some(server.run_background().unwrap()), server };
+    let _server = TestServer { accept: Some(server.run_background().unwrap()), server };
     let barrier = std::sync::Barrier::new(8);
     let identities = std::thread::scope(|scope| {
         let handles = (0..8)

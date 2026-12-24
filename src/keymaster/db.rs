@@ -290,8 +290,8 @@ pub enum KeyType {
 impl ToSql for KeyType {
     fn to_sql(&self, a: Assign) -> rusqlite::Result<()> {
         a.assign_int(match self {
-            KeyType::Client => 0,
-            KeyType::Super => 1,
+            KeyType::Client => 0_i64,
+            KeyType::Super => 1_i64,
             // Value 2 is reserved; was previously `KeyType::Attestation`
         });
     }
@@ -3462,11 +3462,10 @@ impl KeystoreDB {
                 Err(rusqlite::Error::SqliteFailure(
                     libsqlite3_sys::Error {
                         code: libsqlite3_sys::ErrorCode::ConstraintViolation,
-                        extended_code: std::num::NonZeroI32::new(libsqlite3_sys::SQLITE_CONSTRAINT_UNIQUE)
-                            .expect("SQLITE_CONSTRAINT_UNIQUE is non-zero"),
+                        extended_code,
                     },
                     _,
-                )) => (),
+                )) if extended_code.get() == libsqlite3_sys::SQLITE_CONSTRAINT_UNIQUE => (),
                 Err(e) => {
                     return Err(e).context(ks_err!("failed to insert into database."));
                 }

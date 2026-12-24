@@ -1,46 +1,69 @@
-use anyhow::{anyhow, Context, Ok, Result};
+// Copyright 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
 
+use anyhow::{anyhow, Result};
+use std::fmt::Display;
+
+/// A property watcher, which can wait for a property to change to a new value.
 pub struct PropertyWatcher {
     name: String,
 }
 
 impl PropertyWatcher {
-    pub fn new(name: &str) -> anyhow::Result<Self> {
-        Ok(Self { name: name.to_string() })
-    }
-
-    pub fn read(&self) -> Result<String> {
-        rsproperties::system_properties()
-            .and_then(|props| props.get(self.name.as_str()))
-            .context(anyhow!("Property '{}' not found", self.name))
-    }
-
-    /// Reads the current value, representing a property that is not published
-    /// yet as `None` instead of an error. Early-boot callers use this to wait
-    /// for a property service without treating ordinary absence as a failure.
-    pub fn try_read(&self) -> Result<Option<String>> {
-        match rsproperties::system_properties()
-            .and_then(|props| props.get(self.name.as_str()))
-        {
-            Ok(value) => Ok(Some(value)),
-            Err(rsproperties::Error::NotFound(_)) => Ok(None),
-            Err(error) => {
-                Err(error).with_context(|| format!("failed to read property '{}'", self.name))
-            }
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
         }
     }
 
-    pub fn read_and_parse<T, F>(&self, mut f: F) -> Result<T>
-    where
-        F: FnMut(&str) -> Result<T>,
-    {
-        self.read().and_then(|value| f(value.as_str()))
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
+    /// Read the current value of the property. Missing properties are an
+    /// error; the caller decides whether that is fatal.
+    pub fn read(&self) -> Result<String> {
+        rsproperties::system_properties()
+            .and_then(|props| props.get(self.name.as_str()))
+            .map_err(|error| {
+                anyhow!("failed to read property '{}': {}", self.name, error)
+            })
+    }
+
+    /// Read the current value of the property, treating ordinary absence as
+    /// a failure only when the property service itself misbehaves.
+    pub fn try_read(&self) -> Result<Option<String>> {
+        rsproperties::system_properties()
+            .and_then(|props| props.get(self.name.as_str()))
+            .map(|value| Some(value))
+            .or_else(|error| match error {
+                rsproperties::Error::NotFound(_) => Ok(None),
+                other => Err(anyhow!(
+                    "failed to read property '{}': {}",
+                    self.name,
+                    other
+                )),
+            })
+    }
+
+    /// Wait for the property to change from old_value to a new value.
     pub fn wait(&self, old_value: Option<&str>) -> Result<()> {
-        let system_props = rsproperties::system_properties()?;
+        let system_props = rsproperties::system_properties()
+            .map_err(|error| anyhow!("failed to open the property service: {}", error))?;
         let index = system_props
-            .find(&self.name)?
+            .find(&self.name)
+            .map_err(|error| anyhow!("failed to look up property '{}': {}", self.name, error))?
             .ok_or_else(|| anyhow!("Property '{}' not found", self.name))?;
         let serial = system_props
             .serial(index)
@@ -51,7 +74,21 @@ impl PropertyWatcher {
                 return Ok(());
             }
         }
-        system_props.wait(index, serial)?;
+        loop {
+            let new_serial = system_props
+                .serial(index)
+                .ok_or_else(|| anyhow!("Failed to read property '{}' serial", self.name))?;
+            if new_serial != serial {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
         Ok(())
+    }
+}
+
+impl Display for PropertyWatcher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PropertyWatcher({})", self.name)
     }
 }

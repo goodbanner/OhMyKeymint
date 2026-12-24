@@ -103,7 +103,7 @@ pub struct TelephonyFeatures {
 #[error("service {0} unavailable")]
 pub(crate) struct BinderServiceUnavailable(pub(crate) String);
 
-fn require_binder_service<T>(name: &str, lookup: rsbinder::Result<Option<T>, rsbinder::Status>) -> Result<T> {
+fn require_binder_service<T>(name: &str, lookup: rsbinder::Result<Option<T>>) -> Result<T> {
     match lookup.map_err(StatusCode::from) {
         Ok(Some(service)) => Ok(service),
         Ok(None) | Err(StatusCode::DeadObject) | Err(StatusCode::NotEnoughData) => {

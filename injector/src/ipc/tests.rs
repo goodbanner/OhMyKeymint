@@ -177,15 +177,14 @@ impl rsbinder::Remotable for AuthStub {
 
 struct TestServer {
     server: Arc<rsbinder::rpc::RpcServer>,
-    accept: Option<std::thread::JoinHandle<()>>,
+    accept: Option<rsbinder::rpc::RpcServerHandle>,
 }
 
 impl Drop for TestServer {
     fn drop(&mut self) {
         self.server.stop_accepting();
-        if let Some(accept) = self.accept.take() {
-            let _ = accept.join();
-        }
+        // Dropping the handle joins the accept thread.
+        self.accept.take();
         self.server.terminate();
         self.server.join_workers();
     }
@@ -218,7 +217,7 @@ fn rpc_cache_serializes_connection_and_preserves_new_client_after_reentrant_fail
     let path = std::env::temp_dir().join(format!("omk-rpc-{}.sock", std::process::id()));
     let server = rsbinder::rpc::RpcServer::setup_unix_server(&path).unwrap();
     server.set_android13plus(rpc::WIRE_MAX_VERSION);
-    server.set_max_threads(8);
+    let _ = server.set_max_threads(8);
     let accepted = Arc::new(AtomicUsize::new(0));
     let connections = Arc::clone(&accepted);
     server.set_authorizer(move |_| {
@@ -228,7 +227,8 @@ fn rpc_cache_serializes_connection_and_preserves_new_client_after_reentrant_fail
     server
         .add_service(rpc::AUTHORIZATION_SERVICE, rsbinder::Binder::new(AuthStub).as_binder())
         .unwrap();
-    let _server = TestServer { accept: Some(server.run_background()), server };
+    let _server =
+        TestServer { accept: Some(server.run_background().unwrap()), server };
     let barrier = std::sync::Barrier::new(8);
     let identities = std::thread::scope(|scope| {
         let handles = (0..8)

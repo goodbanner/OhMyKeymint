@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 
 pub struct PropertyWatcher {
     name: String,
@@ -35,7 +35,7 @@ impl PropertyWatcher {
     pub fn try_read(&self) -> Result<Option<String>> {
         rsproperties::system_properties()
             .and_then(|props| props.get(self.name.as_str()))
-            .map(|value| Some(value))
+            .map(Some)
             .or_else(|error| match error {
                 rsproperties::Error::NotFound(_) => Ok(None),
                 other => Err(anyhow!("failed to read property '{}': {}", self.name, other)),

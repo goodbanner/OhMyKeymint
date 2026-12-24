@@ -1087,7 +1087,7 @@ mod tests {
     fn service_lookup_only_retries_missing_or_transport_failures() {
         assert_eq!(require_binder_service(PHONE_SERVICE, Ok(Some(7_u8))).unwrap(), 7);
 
-        let unavailable: [rsbinder::Result<Option<()>, rsbinder::Status>; 3] = [
+        let unavailable: [std::result::Result<Option<()>, rsbinder::Status>; 3] = [
             Ok(None),
             Err(Status::from(StatusCode::DeadObject)),
             Err(Status::from(StatusCode::NotEnoughData)),

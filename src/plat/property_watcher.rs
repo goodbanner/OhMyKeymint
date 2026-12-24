@@ -56,9 +56,9 @@ impl PropertyWatcher {
             .find(&self.name)
             .map_err(|error| anyhow!("failed to look up property '{}': {}", self.name, error))?
             .ok_or_else(|| anyhow!("Property '{}' not found", self.name))?;
-        let serial = system_props
-            .serial(index)
-            .map_err(|error| anyhow!("failed to read property '{}' serial: {}", self.name, error))?;
+        let serial = system_props.serial(index).map_err(|error| {
+            anyhow!("failed to read property '{}' serial: {}", self.name, error)
+        })?;
         if let Some(old_value) = old_value {
             let current = self.read()?;
             if current != old_value {

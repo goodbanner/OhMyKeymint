@@ -103,7 +103,10 @@ pub struct TelephonyFeatures {
 #[error("service {0} unavailable")]
 pub(crate) struct BinderServiceUnavailable(pub(crate) String);
 
-fn require_binder_service<T>(name: &str, lookup: rsbinder::Result<Option<T>>) -> Result<T> {
+fn require_binder_service<T>(
+    name: &str,
+    lookup: std::result::Result<Option<T>, rsbinder::Status>,
+) -> Result<T> {
     match lookup.map_err(StatusCode::from) {
         Ok(Some(service)) => Ok(service),
         Ok(None) | Err(StatusCode::DeadObject) | Err(StatusCode::NotEnoughData) => {
@@ -1103,8 +1106,8 @@ mod tests {
             StatusCode::TimedOut,
             StatusCode::RpcError,
         ] {
-            let error = require_binder_service::<()>(PHONE_SERVICE, Err(Status::from(status)))
-                .unwrap_err();
+            let error =
+                require_binder_service::<()>(PHONE_SERVICE, Err(Status::from(status))).unwrap_err();
             assert!(!is_binder_service_unavailable(&error));
             assert!(error.chain().any(|cause| cause.downcast_ref::<StatusCode>() == Some(&status)));
             assert!(helper_error_response(&error).starts_with("ERR\t"));

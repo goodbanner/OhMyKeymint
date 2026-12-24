@@ -293,7 +293,8 @@ impl ToSql for KeyType {
             KeyType::Client => 0_i64,
             KeyType::Super => 1_i64,
             // Value 2 is reserved; was previously `KeyType::Attestation`
-        });
+        })?;
+        Ok(())
     }
 }
 

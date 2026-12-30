@@ -35,27 +35,27 @@ fn main() {
     let _ = Command::new("rustfmt").args([&mod_file, &format!("{}/storage.rs", out_dir)]).status();
 
     let mut aidl = rsbinder_aidl::Builder::new()
-        .include_dir(PathBuf::from("aidl/android/system/keystore2"))
-        .include_dir(PathBuf::from("aidl/android/hardware/security/keymint"))
-        .include_dir(PathBuf::from("aidl/android/hardware/security/secureclock"))
-        .include_dir(PathBuf::from("aidl/android/security/authorization"))
-        .include_dir(PathBuf::from("aidl/android/security/maintenance"))
-        .include_dir(PathBuf::from("aidl/android/content/pm"))
-        .include_dir(PathBuf::from("aidl/android/os"))
+        .include_dir(PathBuf::from("libs/aidl/android/system/keystore2"))
+        .include_dir(PathBuf::from("libs/aidl/android/hardware/security/keymint"))
+        .include_dir(PathBuf::from("libs/aidl/android/hardware/security/secureclock"))
+        .include_dir(PathBuf::from("libs/aidl/android/security/authorization"))
+        .include_dir(PathBuf::from("libs/aidl/android/security/maintenance"))
+        .include_dir(PathBuf::from("libs/aidl/android/content/pm"))
+        .include_dir(PathBuf::from("libs/aidl/android/os"))
         .output(PathBuf::from("aidl.rs"));
 
     let dirs = vec![
-        "aidl/android/system/keystore2",
-        "aidl/android/hardware/security/keymint",
-        "aidl/android/hardware/security/secureclock",
-        "aidl/android/security/authorization",
-        "aidl/android/security/maintenance",
-        "aidl/android/security/metrics",
-        "aidl/android/security/keystore",
-        "aidl/android/apex",
-        "aidl/android/content/pm",
-        "aidl/android/os",
-        "aidl/top/qwq2333/ohmykeymint",
+        "libs/aidl/android/system/keystore2",
+        "libs/aidl/android/hardware/security/keymint",
+        "libs/aidl/android/hardware/security/secureclock",
+        "libs/aidl/android/security/authorization",
+        "libs/aidl/android/security/maintenance",
+        "libs/aidl/android/security/metrics",
+        "libs/aidl/android/security/keystore",
+        "libs/aidl/android/apex",
+        "libs/aidl/android/content/pm",
+        "libs/aidl/android/os",
+        "libs/aidl/top/qwq2333/ohmykeymint",
     ];
     for dir in dirs {
         println!("Processing AIDL files in directory: {}", dir);

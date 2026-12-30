@@ -17,6 +17,7 @@
 package android.system.keystore2;
 
 import android.hardware.security.keymint.KeyParameter;
+import android.security.keystore.KeyAttestationApplicationId;
 import android.system.keystore2.AuthenticatorSpec;
 import android.system.keystore2.CreateOperationResponse;
 import android.system.keystore2.EphemeralStorageKeyResponse;
@@ -135,7 +136,8 @@ interface IKeystoreSecurityLevel {
      *            * The `IKeystoreSecurityLevel` field is always null in this context.
      */
     KeyMetadata generateKey(in KeyDescriptor key, in @nullable KeyDescriptor attestationKey,
-                            in KeyParameter[] params, in int flags, in byte[] entropy);
+                            in KeyParameter[] params, in int flags, in byte[] entropy,
+                            in @nullable KeyAttestationApplicationId attestationApplicationId);
 
 
     /**
@@ -149,7 +151,8 @@ interface IKeystoreSecurityLevel {
      * @return KeyMetadata see `generateKey`.
      */
     KeyMetadata importKey(in KeyDescriptor key, in @nullable KeyDescriptor attestationKey,
-                          in KeyParameter[] params, in int flags, in byte[] keyData);
+                          in KeyParameter[] params, in int flags, in byte[] keyData,
+                          in @nullable KeyAttestationApplicationId attestationApplicationId);
 
     /**
      * Allows importing keys wrapped with an RSA encryption key that is stored in AndroidKeystore.

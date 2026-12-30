@@ -37,6 +37,7 @@ jobs:
       with:
         toolchain: nightly
         target: aarch64-linux-android
+        components: rustfmt, clippy
 
     - name: Install Android SDK
       if: steps.boringssl-cache.outputs.cache-hit != 'true'
@@ -227,6 +228,7 @@ jobs:
       with:
         toolchain: nightly
         target: aarch64-linux-android
+        components: rustfmt, clippy
 
     - name: Cache Cargo registry and build artifacts
       uses: actions/cache@v6

@@ -23,6 +23,7 @@ fn main() {
         "android/security/maintenance",
         "android/security/metrics",
         "android/security/keystore",
+        "android/system/keystore2",
         "android/apex",
         "android/content/pm",
         "android/os",

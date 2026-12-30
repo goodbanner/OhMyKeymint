@@ -24,7 +24,6 @@ import android.system.keystore2.OperationChallenge;
  * This parcelable is returned by `IKeystoreSecurityLevel::createOperation`.
  * @hide
  */
-@VintfStability
 parcelable CreateOperationResponse {
     /**
      * The binder representing the newly created operation.

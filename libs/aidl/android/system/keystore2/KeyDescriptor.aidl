@@ -49,7 +49,6 @@ import android.system.keystore2.Domain;
  * must additionally check if the caller has `ManageBlob` permission. See KeyPermission.aidl.
  * @hide
  */
-@VintfStability
 @RustDerive(Clone=true, Eq=true, PartialEq=true, Ord=true, PartialOrd=true)
 parcelable KeyDescriptor {
     Domain domain = Domain.APP;

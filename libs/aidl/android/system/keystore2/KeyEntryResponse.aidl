@@ -24,7 +24,6 @@ import android.system.keystore2.KeyMetadata;
  * corresponding to the key's security level.
  * @hide
  */
-@VintfStability
 parcelable KeyEntryResponse {
     /**
      * The security level interface is served by the Keystore instance

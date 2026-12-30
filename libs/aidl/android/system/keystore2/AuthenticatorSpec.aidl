@@ -24,7 +24,6 @@ import android.hardware.security.keymint.HardwareAuthenticatorType;
  * biometric authenticator, that the imported key may be bound to.
  * @hide
  */
-@VintfStability
 parcelable AuthenticatorSpec {
     /**
      * The type of the authenticator in question.

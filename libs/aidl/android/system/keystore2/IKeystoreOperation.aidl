@@ -35,7 +35,6 @@ package android.system.keystore2;
  * detail.
  * @hide
  */
-@VintfStability
 @SensitiveData
 interface IKeystoreOperation {
 

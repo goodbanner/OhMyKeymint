@@ -27,7 +27,6 @@ import android.system.keystore2.KeyDescriptor;
  * See KeyDescriptor.aidl for the benefits of key id based key descriptor usage.
  * @hide
  */
-@VintfStability
 parcelable KeyMetadata {
     /**
      * The KeyId based key descriptor. Using this key descriptor for subsequent

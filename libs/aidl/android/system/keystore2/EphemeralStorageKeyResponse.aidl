@@ -21,7 +21,6 @@ package android.system.keystore2;
  * needed an upgrade.
  * @hide
  */
-@VintfStability
 parcelable EphemeralStorageKeyResponse {
     /**
      * The ephemeral storage key.

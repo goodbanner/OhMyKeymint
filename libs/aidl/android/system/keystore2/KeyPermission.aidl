@@ -25,7 +25,6 @@ package android.system.keystore2;
  * Any granted permission applies only to the granted key.
  * @hide
  */
-@VintfStability
 @Backing(type="int")
 enum KeyPermission {
     /**

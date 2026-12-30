@@ -22,7 +22,6 @@ package android.system.keystore2;
  * to an authenticator, such as Gatekeeper or Fingerprint.
  * @hide
  */
-@VintfStability
 parcelable OperationChallenge {
     long challenge;
 }

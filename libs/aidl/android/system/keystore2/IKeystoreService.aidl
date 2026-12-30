@@ -38,7 +38,6 @@ import android.system.keystore2.KeyEntryResponse;
  * detail.
  * @hide
  */
-@VintfStability
 interface IKeystoreService {
 
     /**

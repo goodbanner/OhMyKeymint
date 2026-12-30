@@ -113,6 +113,8 @@ BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-none-linux-android26 \
   --sysroot=<ANDROID_NDK_SYSROOT> \
   -I<ANDROID_NDK_SYSROOT>/usr/include/aarch64-linux-android" \
   cmake --build ~/.cargo/boringssl/build --parallel
+cargo test --manifest-path libs/aidl-generator/Cargo.toml
+cargo clippy --manifest-path libs/aidl-generator/Cargo.toml --all-targets -- -D warnings
 ```
 
 Generate the local Cargo configuration and build the package:

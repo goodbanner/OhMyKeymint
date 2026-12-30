@@ -12,7 +12,6 @@ fn main() {
         .framework_keymint_union_guard("crate::android_version::framework_keymint_v5_union()");
     for (directory, version, hash) in [
         ("android/hardware/security/keymint", 5, "177877c3782ff5543c231b8616f1ee6a300f810d"),
-        ("android/system/keystore2", 6, "b115fcb5d111eb616a65f0f32e0c2cef131575ec"),
         ("android/hardware/security/secureclock", 1, "cd55ca9963c6a57fa5f2f120a45c6e0c4fafb423"),
         ("android/hardware/security/sharedsecret", 1, "aea3745b559d2977f0676952e510fb0547a52140"),
     ] {

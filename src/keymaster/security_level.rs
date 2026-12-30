@@ -1350,13 +1350,14 @@ impl IKeystoreSecurityLevel for AospSecurityLevelWrapper {
         params: &[KeyParameter],
         flags: i32,
         entropy: &[u8],
+        attestation_application_id: Option<&KeyAttestationApplicationId>,
     ) -> Result<KeyMetadata, Status> {
         // Duration is set to 5 seconds, because generateKey - especially for RSA keys, takes more
         // time than other operations
         let _wp = self.watch_millis("IKeystoreSecurityLevel::generateKey", 5000);
         security_level_manager::notify_operation_performed(self.security_level);
         let (latency, result) = crate::timed_call!(self.generate_key(
-            KeyCreationContext { ctx: None, attestation_application_id: None },
+            KeyCreationContext { ctx: None, attestation_application_id },
             key,
             attestation_key,
             params,
@@ -1387,11 +1388,12 @@ impl IKeystoreSecurityLevel for AospSecurityLevelWrapper {
         params: &[KeyParameter],
         flags: i32,
         key_data: &[u8],
+        attestation_application_id: Option<&KeyAttestationApplicationId>,
     ) -> Result<KeyMetadata, Status> {
         let _wp = self.watch("IKeystoreSecurityLevel::importKey");
         security_level_manager::notify_operation_performed(self.security_level);
         let (latency, result) = crate::timed_call!(self.import_key(
-            KeyCreationContext { ctx: None, attestation_application_id: None },
+            KeyCreationContext { ctx: None, attestation_application_id },
             key,
             attestation_key,
             params,

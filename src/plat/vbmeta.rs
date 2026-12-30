@@ -949,7 +949,7 @@ fn probe_original_verified_boot_hash_inner() -> Result<[u8; 32]> {
         SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()
     );
     let descriptor = app_descriptor(&alias);
-    let result = tee.generateKey(&descriptor, None, &attested_ec_params(), 0, &[]);
+    let result = tee.generateKey(&descriptor, None, &attested_ec_params(), 0, &[], None);
     let metadata = result.context("fallback APP attestation key generation failed")?;
     let extracted = extract_verified_boot_hash_from_metadata(&metadata);
     if let Err(error) = service.deleteKey(&descriptor) {
@@ -963,7 +963,7 @@ fn generate_blob_attested_key(
 ) -> Result<KeyMetadata> {
     let descriptor = KeyDescriptor { domain: Domain::BLOB, nspace: 0, alias: None, blob: None };
     security_level
-        .generateKey(&descriptor, None, &attested_ec_params(), 0, &[])
+        .generateKey(&descriptor, None, &attested_ec_params(), 0, &[], None)
         .context("BLOB attestation key generation failed")
 }
 

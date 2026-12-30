@@ -104,11 +104,10 @@ Disable it in the root manager when you need to keep OMK's persistent data.
 Keys created through OMK are not converted into normal System keys, so some
 selected apps may ask you to sign in or register again after OMK is disabled.
 
-When **Oh My Keymint is uninstalled from KernelSU**, its uninstaller removes
-exactly `/data/adb/omk` and `/data/misc/keystore/omk` before the module directory
-is deleted. This permanently removes OMK configuration, logs, keybox data, and
-OMK-created keys; affected apps may need to be registered or signed in again.
-Reboot after the uninstall. Disabling the module does not run this cleanup.
+Disabling keeps OMK's files. But uninstalling **DO permanently remove** `/data/adb/omk`
+and `/data/misc/keystore/omk`, including configuration, keyboxes, logs, and all
+OMK-created keys. Back up any files you need before uninstalling. Losing these
+keys can make encrypted app data unreadable.
 
 ## Choosing apps and changing settings
 

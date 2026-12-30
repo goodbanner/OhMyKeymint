@@ -13,7 +13,7 @@ fn add_all_aidl_sources(builder: rsbinder_aidl::Builder, dir: &str) -> rsbinder_
 }
 
 fn main() {
-    println!("cargo:rerun-if-changed=../aidl");
+    println!("cargo:rerun-if-changed=../libs/aidl");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=TARGET");
     println!("cargo:rustc-link-arg-bin=inject=-Wl,--export-dynamic-symbol=entry");
@@ -38,13 +38,13 @@ fn main() {
     println!("cargo:rustc-env=INJECTOR_BUILD_ID={build_id}");
 
     let aidl_dirs = [
-        "../aidl/android/system/keystore2",
-        "../aidl/android/hardware/security/keymint",
-        "../aidl/android/hardware/security/secureclock",
-        "../aidl/android/security/authorization",
-        "../aidl/android/security/maintenance",
-        "../aidl/android/security/keystore",
-        "../aidl/top/qwq2333/ohmykeymint",
+        "../libs/aidl/android/system/keystore2",
+        "../libs/aidl/android/hardware/security/keymint",
+        "../libs/aidl/android/hardware/security/secureclock",
+        "../libs/aidl/android/security/authorization",
+        "../libs/aidl/android/security/maintenance",
+        "../libs/aidl/android/security/keystore",
+        "../libs/aidl/top/qwq2333/ohmykeymint",
     ];
     let mut aidl = rsbinder_aidl::Builder::new();
     for dir in aidl_dirs {

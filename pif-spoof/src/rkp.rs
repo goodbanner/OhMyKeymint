@@ -517,6 +517,7 @@ unsafe extern "system" fn hooked_get_extension(
 ) -> jbyteArray {
     let original_ptr = ORIGINAL.load(Ordering::Acquire);
     if original_ptr.is_null() {
+        super::log_android("rkp: hook installed but ORIGINAL is null");
         return ptr::null_mut();
     }
     let original = unsafe {
@@ -531,10 +532,20 @@ unsafe extern "system" fn hooked_get_extension(
     if original.is_null() {
         return original;
     }
-    maybe_patch(env, original, oid)
+    if is_provisioning_oid(env, oid) {
+        let patched = maybe_patch(env, original, oid);
+        super::log_android(if patched as *const c_void == original as *const c_void {
+            "rkp: provisioning oid read, patch FAILED (fallback)"
+        } else {
+            "rkp: provisioning oid read, patch APPLIED"
+        });
+        return patched;
+    }
+    original
 }
 
 fn install_class_hooks(api: &mut ZygiskApi<'_, V4>, env: &mut JNIEnv<'_>) {
+    super::log_android("rkp: installing NativeCrypto hook");
     let mut methods = [jni::sys::JNINativeMethod {
         name: c"X509_get_ext_oid".as_ptr().cast_mut(),
         signature: c"(JLcom/android/org/conscrypt/OpenSSLX509Certificate;Ljava/lang/String;)[B"
@@ -553,6 +564,13 @@ fn install_class_hooks(api: &mut ZygiskApi<'_, V4>, env: &mut JNIEnv<'_>) {
     }
     let _ = env.exception_describe();
     let _ = env.exception_clear();
+    super::log_android(if methods[0].fnPtr.is_null() {
+        "rkp: hook install FAILED (fnPtr null)"
+    } else if methods[0].fnPtr == hooked_get_extension as *mut c_void {
+        "rkp: hook install FAILED (fnPtr unchanged)"
+    } else {
+        "rkp: hook install OK, original captured"
+    });
     if methods[0].fnPtr.is_null() || methods[0].fnPtr == hooked_get_extension as *mut c_void {
         return;
     }

@@ -33,7 +33,6 @@ mod engineer;
 mod ids;
 #[cfg(target_arch = "aarch64")]
 mod property_area;
-mod rkp;
 mod soter;
 mod strongbox_mask;
 
@@ -160,10 +159,6 @@ impl ZygiskModule for PifSpoofModule {
         }
         if engineer::selected(process.as_deref(), data_dir.as_deref()) {
             engineer::prepare(&mut api, u32::try_from(*args.uid).unwrap_or(u32::MAX));
-            return;
-        }
-        if rkp::selected(process.as_deref()) {
-            rkp::prepare(&mut api, &mut env);
             return;
         }
         let Some(target) = target_process(process.as_deref(), data_dir.as_deref()) else {

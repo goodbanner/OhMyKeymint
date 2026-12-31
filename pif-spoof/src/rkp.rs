@@ -49,7 +49,7 @@ struct Writer<'a> {
 
 fn cursor_has(cursor: &Cursor<'_>, byte: u8) -> bool {
     cursor.data[cursor.offset..].first() == Some(&byte)
-        && cursor.offset + 1 <= cursor.data.len()
+        && cursor.offset < cursor.data.len()
         && cursor.data[cursor.offset] == byte
 }
 
@@ -160,7 +160,7 @@ fn copy_item(cursor: &mut Cursor<'_>, writer: &mut Writer<'_>, depth: usize) -> 
     if !skip_item(cursor, depth) {
         return false;
     }
-    return copy_bytes(writer, &cursor.data[start..cursor.offset]);
+    copy_bytes(writer, &cursor.data[start..cursor.offset])
 }
 
 fn read_map_key(
@@ -216,10 +216,11 @@ fn rewrite_text(
     let should_replace = (is_not_approved || is_boot_state) && !replacement.is_empty();
     cursor.offset += argument as usize;
     if !should_replace {
-        return copy_bytes(writer, &cursor.data[start..cursor.offset]);
+        copy_bytes(writer, &cursor.data[start..cursor.offset])
+    } else {
+        *changed = true;
+        write_text(writer, replacement)
     }
-    *changed = true;
-    write_text(writer, replacement)
 }
 
 fn rewrite_item(
@@ -381,7 +382,7 @@ fn write_der_length(writer: &mut Writer<'_>, length: usize) -> bool {
         bytes += 1;
         value >>= 8;
     }
-    if bytes > 8 || bytes + 1 > writer.data.len() - writer.offset {
+    if bytes > 8 || bytes >= writer.data.len() - writer.offset {
         return false;
     }
     writer.data[writer.offset] = 0x80 | bytes as u8;
@@ -424,7 +425,7 @@ fn patch_extension(input: &[u8], output: &mut [u8]) -> Option<usize> {
     };
 
     let mut result = Writer { data: output, offset: 0 };
-    if result.data.len() < 1
+    if result.data.is_empty()
         || !copy_bytes(&mut result, &input[..1])
         || !write_der_length(&mut result, payload.len())
         || !copy_bytes(&mut result, &payload)

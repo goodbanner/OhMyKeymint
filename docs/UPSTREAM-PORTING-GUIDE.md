@@ -161,5 +161,6 @@ count or release pin when publishing or editing a release.
 ## Related documents
 
 - [`AGENTS.md`](../AGENTS.md) — behavioral invariants and repository rules.
+- [GitHub Actions Porting and CI Troubleshooting Runbook](GITHUB-ACTIONS-PORTING-RUNBOOK.md) — failure ladder, push/artifact/device delivery checklist.
 - [Configuration Guide](CONFIGURATION.md) — active configuration schema.
 - [FAQ](FAQ.md) — current user-visible behavior.

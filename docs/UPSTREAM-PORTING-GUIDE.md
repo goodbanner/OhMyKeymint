@@ -46,16 +46,24 @@ ports.
 
 ## Current baseline
 
-The synchronized upstream baseline is pinned to `8154d0f`:
+The synchronized upstream baseline is pinned to `a53059e`:
 
 | | Repository | HEAD |
 |---|---|---|
-| upstream | `ITxiao6666/CustomMyKeymint` | `8154d0f6d43a2ccb9aa77ae74859505d065ad6b8` |
-| target | `goodbanner/OhMyKeymint` | `master`, preserving the target-specific differences listed above |
+| upstream | `ITxiao6666/CustomMyKeymint` | `a53059e` |
+| target | `goodbanner/OhMyKeymint` | `de38883` (`master`), preserving the target-specific differences listed above |
 
-The next port uses `8154d0f..<new upstream HEAD>` and applies only that
+The next port uses `a53059e..<new upstream HEAD>` and applies only that
 increment. Record the current target HEAD and worktree status at the start of
 each port; a baseline entry does not establish that a local checkout is clean.
+
+Target-only build fixes on top of the upstream sync:
+
+- `build.py` keeps `-Wl,-z,lazy` for the zygisk cdylib because recent rustc
+  nightlies emit `BIND_NOW`, which breaks `zn-daemon`'s builtin linker preload.
+- `boringssl/build.rs` emits `-bundle=c++abi` only for `kmr-crypto-boring` or
+  when `soter-crypto` is enabled, so the zygisk payload does not gain
+  unsatisfied version-less C++ imports.
 
 Use the available upstream and target checkouts. When there is no local Rust
 toolchain or Android NDK, use GitHub Actions for Android validation; host builds
@@ -67,8 +75,8 @@ alone are insufficient.
 `package.metadata.upstream.release-tag`. The packaging script derives the module
 version and versionCode from that tag rather than the fork's commit count.
 The tag's version must match `package.version`; invalid metadata stops the build.
-The current tag is `v1.4.6-299-8154d0f`, giving release module version
-`1.4.6 (299-8154d0f-release)` and versionCode `299`. Debug packages use the same
+The current tag is `v1.4.6-299-a53059e`, giving release module version
+`1.4.6 (299-a53059e-release)` and versionCode `299`. Debug packages use the same
 identity with the `debug` suffix.
 
 Keep the upstream tag name when tagging a synchronized target commit. Its hash

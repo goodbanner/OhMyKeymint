@@ -9,7 +9,7 @@
 //! com.chunqiunativecheck is affected; every other process keeps the default
 //! DLCLOSE behavior of the host module.
 
-use std::ffi::{c_void, CStr};
+use std::ffi::{CStr, c_char, c_void};
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -118,7 +118,6 @@ fn skip_item(cursor: &mut Cursor<'_>, depth: usize) -> bool {
     if depth > 32 {
         return false;
     }
-    let start = cursor.offset;
     let mut major = 0u8;
     let mut argument = 0u64;
     let mut header_size = 0usize;
@@ -435,8 +434,12 @@ fn patch_extension(input: &[u8], output: &mut [u8]) -> Option<usize> {
     Some(result.offset)
 }
 
-extern "C" {
-    fn GetStringUTFChars(env: *mut jni::sys::JNIEnv, str: jstring, isCopy: *mut jni::sys::jboolean) -> *mut c_char;
+unsafe extern "C" {
+    fn GetStringUTFChars(
+        env: *mut jni::sys::JNIEnv,
+        str: jstring,
+        isCopy: *mut jni::sys::jboolean,
+    ) -> *mut c_char;
     fn ReleaseStringUTFChars(env: *mut jni::sys::JNIEnv, str: jstring, chars: *const c_char);
     fn GetArrayLength(env: *mut jni::sys::JNIEnv, array: jni::sys::jarray) -> jni::sys::jsize;
     fn GetByteArrayRegion(
@@ -511,7 +514,7 @@ unsafe extern "system" fn hooked_get_extension(
     holder: jobject,
     oid: jstring,
 ) -> jbyteArray {
-    let original_ptr = unsafe { ORIGINAL.load(Ordering::Acquire) };
+    let original_ptr = ORIGINAL.load(Ordering::Acquire);
     if original_ptr.is_null() {
         return ptr::null_mut();
     }

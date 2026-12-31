@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""
-Build script for OhMyKeymint Android targets.
-"""
-
+"""Build script for OhMyKeymint Android targets."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +7,6 @@ import glob
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -21,7 +17,6 @@ try:
     import tomllib as toml
 except ModuleNotFoundError:
     import toml
-
 
 REPO_ROOT = Path(__file__).resolve().parent
 TARGET_ROOT = REPO_ROOT / "target"
@@ -46,6 +41,7 @@ BINARY_SPECS = (
     {"package": None, "bin": "keymint", "output_name": "keymint"},
     {"package": "injector", "bin": "inject", "output_name": "inject"},
 )
+
 SOTERTA_SERVICE_NAME = "soterta-svc"
 PIF_SPOOF_PACKAGE = "pif-spoof"
 PIF_SPOOF_LIBRARY = "libpif_spoof.so"
@@ -101,9 +97,7 @@ def run(cmd: list[str], *, env: dict[str, str] | None = None) -> None:
         raise RuntimeError(f"command failed: {' '.join(cmd)}")
 
 
-def get_module_version_from_cargo_toml(
-    cargo_toml_path: Path | None = None,
-) -> tuple[str, str, str]:
+def get_module_version_from_cargo_toml(cargo_toml_path: Path | None = None) -> tuple[str, str, str]:
     if cargo_toml_path is None:
         cargo_toml_path = REPO_ROOT / "Cargo.toml"
     with cargo_toml_path.open("r", encoding="utf-8") as fh:
@@ -112,7 +106,8 @@ def get_module_version_from_cargo_toml(
     version = package["version"]
     release_tag = package["metadata"]["upstream"]["release-tag"]
     match = re.fullmatch(
-        rf"v{re.escape(version)}-([1-9][0-9]*)-([0-9a-f]{{7}})", release_tag
+        rf"v{re.escape(version)}-([1-9][0-9]*)-([0-9a-f]{{7}})",
+        release_tag,
     )
     if match is None:
         raise ValueError(f"Upstream release tag does not match package version: {release_tag}")
@@ -151,7 +146,6 @@ def cargo_context_for_target(target: str) -> tuple[dict[str, str], str]:
         build_dir = BORINGSSL_BUILD_DIRS.get(target)
         if build_dir is None:
             raise ValueError(f"No default BoringSSL build directory for target {target}")
-
     build_dir = build_dir.resolve()
     source_dir = build_dir.parent
     bssl_sys_dir = source_dir / "rust" / "bssl-sys"
@@ -170,7 +164,6 @@ def cargo_context_for_target(target: str) -> tuple[dict[str, str], str]:
             f"Build it with -DRUST_BINDINGS={target}, or set BORINGSSL_BUILD_DIR "
             "to the matching build directory."
         )
-
     env["BORINGSSL_BUILD_DIR"] = os.fspath(build_dir)
     bssl_sys_path = json.dumps(bssl_sys_dir.as_posix())
     cargo_patch = f"patch.crates-io.bssl-sys.path={bssl_sys_path}"
@@ -187,7 +180,6 @@ def build_binary(
 ) -> Path:
     build_type = "release" if release else "debug"
     print(f"Building {bin_name} for {abi} ({target}, {build_type})...")
-
     env, cargo_patch = cargo_context_for_target(target)
     cmd = ["cargo", "+nightly", "--config", cargo_patch, "build", "--target", target]
     if package:
@@ -196,9 +188,7 @@ def build_binary(
         cmd.extend(["--bin", bin_name])
     if release:
         cmd.append("--release")
-
     run(cmd, env=env)
-
     binary_path = TARGET_ROOT / target / build_type / bin_name
     if not binary_path.exists():
         raise FileNotFoundError(f"Built binary not found at {binary_path}")
@@ -240,7 +230,6 @@ def build_cdylib(
 ) -> Path:
     build_type = "release" if release else "debug"
     print(f"Building {package} cdylib for {abi} ({target}, {build_type})...")
-
     env, cargo_patch = cargo_context_for_target(target)
     cmd = [
         "cargo",
@@ -256,8 +245,13 @@ def build_cdylib(
     ]
     if release:
         cmd.append("--release")
+    # The zygisk payload is dlopen'ed by zn-daemon before the JNI runtime
+    # symbols are guaranteed to be resolvable. Recent rustc nightlies emit
+    # BIND_NOW by default, which forces immediate symbol resolution and
+    # breaks the dlopen ("cannot locate symbol GetStringUTFChars").
+    # Keep lazy binding for this cdylib only.
+    cmd.extend(["--config", 'build.rustflags=["-C", "link-arg=-Wl,-z,lazy"]'])
     run(cmd, env=env)
-
     library_path = TARGET_ROOT / target / build_type / library_name
     if not library_path.exists():
         raise FileNotFoundError(f"Built cdylib not found at {library_path}")
@@ -270,6 +264,7 @@ def copy_zygisk_payload(library: Path, abi: str, stage_dir: Path) -> None:
     destination = payload_dir / f"{abi}.so"
     shutil.copy2(library, destination)
     print(f"Copied {library} to {destination}")
+
     bridge_root = TARGET_ROOT / "engineer-bridge" / ABI_TO_TARGET[abi]
     bridge = bridge_root / "native/libomk_engineer.so"
     if not bridge.is_file():
@@ -282,12 +277,10 @@ def copy_zygisk_payload(library: Path, abi: str, stage_dir: Path) -> None:
 def copy_template_files(stage_dir: Path) -> None:
     template_dir = REPO_ROOT / "template"
     if not template_dir.exists():
-        raise FileNotFoundError("Template directory not found")
-
+        raise FileNotFoundError("Template directory is missing")
     missing = [name for name in REQUIRED_TEMPLATE_FILES if not (template_dir / name).exists()]
     if missing:
         raise FileNotFoundError(f"Template is missing required file(s): {', '.join(missing)}")
-
     print(f"Copying template files into {stage_dir}...")
     for item in template_dir.iterdir():
         dst = stage_dir / item.name
@@ -345,7 +338,6 @@ def configure_template_for_abi(stage_dir: Path, abi: str) -> None:
     customize_path = stage_dir / "customize.sh"
     if not customize_path.exists():
         raise FileNotFoundError(f"customize.sh not found at {customize_path}")
-
     supported_arch = ABI_TO_MODULE_ARCHES[abi]
     content = customize_path.read_text(encoding="utf-8")
     content = content.replace('SUPPORTED_ABIS="arm64 x64"', f'SUPPORTED_ABIS="{supported_arch}"')
@@ -363,7 +355,6 @@ def modify_module_prop(
     module_prop_path = stage_dir / "module.prop"
     if not module_prop_path.exists():
         raise FileNotFoundError(f"module.prop not found at {module_prop_path}")
-
     build_type = "release" if release else "debug"
     version_name = f"{version} ({git_count}-{git_hash}-{build_type})"
     content = module_prop_path.read_text(encoding="utf-8")
@@ -379,7 +370,6 @@ def generate_hash_for_file(file_path: Path) -> None:
     with file_path.open("rb") as fh:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             digest.update(chunk)
-
     hash_path = file_path.with_name(f"{file_path.name}.sha256")
     hash_path.write_text(digest.hexdigest(), encoding="utf-8")
     print(f"Created hash file: {hash_path}")
@@ -395,10 +385,13 @@ def generate_hash_files(stage_dir: Path) -> None:
 def generate_webroot_manifest(stage_dir: Path) -> None:
     webroot = stage_dir / "webroot"
     required = (webroot / "index.html", webroot / "config.json")
-    missing = [path.relative_to(stage_dir).as_posix() for path in required if not path.is_file()]
+    missing = [
+        path.relative_to(stage_dir).as_posix()
+        for path in required
+        if not path.is_file()
+    ]
     if missing:
         raise FileNotFoundError(f"WebUI build is incomplete; missing: {', '.join(missing)}")
-
     assets = sorted(
         path.relative_to(stage_dir).as_posix()
         for path in webroot.rglob("*")
@@ -415,20 +408,17 @@ def delete_old_zips(release: bool, selected_abis: list[str], version: str) -> No
     old_zips: set[str] = set()
     for abi in selected_abis:
         # Remove packages produced by the previous naming scheme as well as
-        # packages for this version produced by an earlier build.  The latter
+        # packages for this version produced by an earlier build. The latter
         # is useful when the working tree hash changes between builds.
         old_pattern = TARGET_ROOT / f"OhMyKeymint-{build_type}-{abi}-*.zip"
         old_zips.update(glob.glob(os.fspath(old_pattern)))
-
         if abi == "arm64-v8a":
             new_pattern = TARGET_ROOT / f"OhMyKeymint-{version}-*-{build_type}.zip"
             new_candidates = glob.glob(os.fspath(new_pattern))
             # The arm64 package intentionally omits its ABI in the filename;
             # retain a separately built x86_64 package with the same version.
             old_zips.update(
-                path
-                for path in new_candidates
-                if not path.endswith(f"-x86_64-{build_type}.zip")
+                path for path in new_candidates if not path.endswith(f"-x86_64-{build_type}.zip")
             )
         else:
             new_pattern = TARGET_ROOT / f"OhMyKeymint-{version}-*-{abi}-{build_type}.zip"
@@ -436,7 +426,6 @@ def delete_old_zips(release: bool, selected_abis: list[str], version: str) -> No
     if not old_zips:
         print(f"No old zip files found for build type {build_type} and ABIs {selected_abis}")
         return
-
     print(f"Found {len(old_zips)} old zip file(s) to delete:")
     for old_zip in old_zips:
         print(f"  Deleting: {old_zip}")
@@ -454,21 +443,19 @@ def create_zip_package(
 ) -> Path:
     build_type = "release" if release else "debug"
     # The default arm64 package follows the same version identity order as
-    # Trickystore: version, commit count, short commit hash, build type.  An
-    # explicit x86_64 build gets an ABI discriminator so separate ABI builds
-    # cannot overwrite one another.
+    # Trickystore: version, commit count, short commit hash, build type.
+    # An explicit x86_64 build gets an ABI discriminator so separate ABI
+    # builds cannot overwrite one another.
     abi_suffix = f"-{abi}" if abi != "arm64-v8a" else ""
     zip_name = f"OhMyKeymint-{version}-{git_count}-{git_hash}{abi_suffix}-{build_type}.zip"
     zip_path = TARGET_ROOT / zip_name
     print(f"Creating zip package: {zip_path}")
-
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zipf:
         for root, _, files in os.walk(stage_dir):
             for file_name in files:
                 file_path = Path(root) / file_name
                 arcname = file_path.relative_to(stage_dir)
                 zipf.write(file_path, arcname)
-
     return zip_path
 
 
@@ -483,12 +470,12 @@ def build_package_for_abi(
 ) -> Path:
     target = ABI_TO_TARGET[abi]
     stage_dir = TARGET_ROOT / "temp" / abi
-    # Kept for compatibility with old invocations; plain Cargo uses .cargo/config.toml.
+    # Kept for compatibility with old invocations; plain Cargo uses
+    # .cargo/config.toml.
     _ = platform
     if stage_dir.exists():
         shutil.rmtree(stage_dir)
     stage_dir.mkdir(parents=True, exist_ok=True)
-
     try:
         built_binaries: dict[str, Path] = {}
         for spec in BINARY_SPECS:
@@ -507,7 +494,6 @@ def build_package_for_abi(
             package=PIF_SPOOF_PACKAGE,
             library_name=PIF_SPOOF_LIBRARY,
         )
-
         copy_template_files(stage_dir)
         copy_project_documents(stage_dir)
         normalize_module_text_files(stage_dir)
@@ -521,7 +507,6 @@ def build_package_for_abi(
             )
         copy_binary(soterta_service, SOTERTA_SERVICE_NAME, abi, stage_dir)
         copy_zygisk_payload(pif_payload, abi, stage_dir)
-
         modify_module_prop(stage_dir, version, git_count, git_hash, release)
         normalize_module_text_files(stage_dir)
         generate_webroot_manifest(stage_dir)
@@ -560,15 +545,12 @@ def main() -> None:
         ),
     )
     args = parser.parse_args()
-
     version, git_count, git_hash = get_module_version_from_cargo_toml()
     selected_abis = args.abis or ["arm64-v8a"]
-
     print(f"Building OhMyKeymint upstream release {version} ({git_count}-{git_hash})")
     print(f"Source checkout: {get_git_commit_hash()}")
     print(f"Build mode: {'Release' if args.release else 'Debug'}")
     print(f"Target ABIs: {', '.join(selected_abis)}")
-
     delete_old_zips(args.release, selected_abis, version)
     built_packages = []
     for abi in selected_abis:
@@ -582,7 +564,6 @@ def main() -> None:
                 git_hash=git_hash,
             )
         )
-
     print("Build completed successfully!")
     for zip_path in built_packages:
         print(f"Output: {zip_path}")

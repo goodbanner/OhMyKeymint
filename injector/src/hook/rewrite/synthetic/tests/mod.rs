@@ -49,7 +49,7 @@ impl AospKeystoreSecurityLevel for FakeAospSecurityLevel {
         _arg_flags: i32,
         _arg_entropy: &[u8],
         _arg_attestation_application_id: Option<
-            &crate::android::security::keystore::KeyAttestationApplicationId,
+            &crate::android::security::keystore::KeyAttestationApplicationId::KeyAttestationApplicationId,
         >,
     ) -> rsbinder::BinderResult<KeyMetadata> {
         Err(StatusCode::UnknownTransaction.into())
@@ -63,7 +63,7 @@ impl AospKeystoreSecurityLevel for FakeAospSecurityLevel {
         _arg_flags: i32,
         _arg_key_data: &[u8],
         _arg_attestation_application_id: Option<
-            &crate::android::security::keystore::KeyAttestationApplicationId,
+            &crate::android::security::keystore::KeyAttestationApplicationId::KeyAttestationApplicationId,
         >,
     ) -> rsbinder::BinderResult<KeyMetadata> {
         Err(StatusCode::UnknownTransaction.into())

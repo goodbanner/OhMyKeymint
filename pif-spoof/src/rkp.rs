@@ -9,10 +9,11 @@
 //! com.chunqiunativecheck is affected; every other process keeps the default
 //! DLCLOSE behavior of the host module.
 
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
+use jni::objects::{JByteArray, JString};
 use jni::sys::{jbyteArray, jclass, jlong, jobject, jstring};
 use jni::{JNIEnv, strings::JNIString};
 use zygisk_api::api::{V4, ZygiskApi};
@@ -435,76 +436,40 @@ fn patch_extension(input: &[u8], output: &mut [u8]) -> Option<usize> {
     Some(result.offset)
 }
 
-unsafe extern "C" {
-    fn GetStringUTFChars(
-        env: *mut jni::sys::JNIEnv,
-        str: jstring,
-        isCopy: *mut jni::sys::jboolean,
-    ) -> *mut c_char;
-    fn ReleaseStringUTFChars(env: *mut jni::sys::JNIEnv, str: jstring, chars: *const c_char);
-    fn GetArrayLength(env: *mut jni::sys::JNIEnv, array: jni::sys::jarray) -> jni::sys::jsize;
-    fn GetByteArrayRegion(
-        env: *mut jni::sys::JNIEnv,
-        array: jbyteArray,
-        start: jni::sys::jsize,
-        len: jni::sys::jsize,
-        buf: *mut jni::sys::jbyte,
-    );
-    fn SetByteArrayRegion(
-        env: *mut jni::sys::JNIEnv,
-        array: jbyteArray,
-        start: jni::sys::jsize,
-        len: jni::sys::jsize,
-        buf: *const jni::sys::jbyte,
-    );
-    fn NewByteArray(env: *mut jni::sys::JNIEnv, len: jni::sys::jsize) -> jbyteArray;
-}
-
-fn is_provisioning_oid(raw: *mut jni::sys::JNIEnv, oid: jstring) -> bool {
+fn is_provisioning_oid(env: &JNIEnv<'_>, oid: jstring) -> bool {
     if oid.is_null() {
         return false;
     }
-    unsafe {
-        let chars = GetStringUTFChars(raw, oid, ptr::null_mut());
-        if chars.is_null() {
-            return false;
-        }
-        let matches = CStr::from_ptr(chars).to_bytes() == PROVISIONING_OID.as_bytes();
-        ReleaseStringUTFChars(raw, oid, chars);
-        matches
-    }
+    let oid = unsafe { JString::from_raw(oid) };
+    let Ok(value) = (unsafe { env.get_string_unchecked(&oid) }) else {
+        return false;
+    };
+    String::from(value) == PROVISIONING_OID
 }
 
-fn maybe_patch(raw: *mut jni::sys::JNIEnv, original: jbyteArray, oid: jstring) -> jbyteArray {
+fn maybe_patch(env: &JNIEnv<'_>, original: jbyteArray) -> jbyteArray {
     if original.is_null() {
         return original;
     }
-    if !is_provisioning_oid(raw, oid) {
+    let original_array = unsafe { JByteArray::from_raw(original) };
+    let Ok(length) = env.get_array_length(&original_array) else {
+        return original;
+    };
+    if length <= 0 || length as usize > MAX_EXTENSION_SIZE {
         return original;
     }
-    unsafe {
-        let length = GetArrayLength(raw, original);
-        if length <= 0 || length as usize > MAX_EXTENSION_SIZE {
-            return original;
-        }
-        let mut input = vec![0u8; length as usize];
-        GetByteArrayRegion(raw, original, 0, length, input.as_mut_ptr() as *mut jni::sys::jbyte);
-        let mut output = vec![0u8; length as usize + 64];
-        let Some(output_size) = patch_extension(&input, &mut output) else {
-            return original;
-        };
-        let replacement = NewByteArray(raw, output_size as jni::sys::jsize);
-        if replacement.is_null() {
-            return original;
-        }
-        SetByteArrayRegion(
-            raw,
-            replacement,
-            0,
-            output_size as jni::sys::jsize,
-            output.as_ptr() as *const jni::sys::jbyte,
-        );
-        replacement
+    let mut raw_input = vec![0i8; length as usize];
+    if env.get_byte_array_region(&original_array, 0, &mut raw_input).is_err() {
+        return original;
+    }
+    let input: Vec<u8> = raw_input.into_iter().map(|byte| byte as u8).collect();
+    let mut output = vec![0u8; length as usize + 64];
+    let Some(output_size) = patch_extension(&input, &mut output) else {
+        return original;
+    };
+    match env.byte_array_from_slice(&output[..output_size]) {
+        Ok(replacement) => replacement.into_raw(),
+        Err(_) => original,
     }
 }
 
@@ -532,8 +497,11 @@ unsafe extern "system" fn hooked_get_extension(
     if original.is_null() {
         return original;
     }
-    if is_provisioning_oid(env, oid) {
-        let patched = maybe_patch(env, original, oid);
+    let Ok(env) = (unsafe { JNIEnv::from_raw(env) }) else {
+        return original;
+    };
+    if is_provisioning_oid(&env, oid) {
+        let patched = maybe_patch(&env, original);
         super::log_android(if patched as *const c_void == original as *const c_void {
             "rkp: provisioning oid read, patch FAILED (fallback)"
         } else {

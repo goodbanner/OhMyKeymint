@@ -9,12 +9,12 @@
 //! com.chunqiunativecheck is affected; every other process keeps the default
 //! DLCLOSE behavior of the host module.
 
-use std::ffi::c_void;
+use std::ffi::{c_void, CStr};
 use std::ptr;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
+use jni::sys::{jbyteArray, jclass, jlong, jobject, jstring};
 use jni::{JNIEnv, strings::JNIString};
-use jni::sys::{jbyteArray, jclass, jobject, jstring};
 use zygisk_api::api::{V4, ZygiskApi};
 
 const TARGET_PACKAGE: &str = "com.chunqiunativecheck";
@@ -22,13 +22,8 @@ const PROVISIONING_OID: &str = "1.3.6.1.4.1.11129.2.1.30";
 const CERTS_ISSUED_LIMIT: u64 = 8;
 const MAX_EXTENSION_SIZE: usize = 16384;
 
-type GetExtension = unsafe extern "system" fn(
-    *mut jni::sys::JNIEnv,
-    jclass,
-    jlong,
-    jobject,
-    jstring,
-) -> jbyteArray;
+type GetExtension =
+    unsafe extern "system" fn(*mut jni::sys::JNIEnv, jclass, jlong, jobject, jstring) -> jbyteArray;
 
 static ORIGINAL: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 
@@ -58,7 +53,12 @@ fn cursor_has(cursor: &Cursor<'_>, byte: u8) -> bool {
         && cursor.data[cursor.offset] == byte
 }
 
-fn read_uint(cursor: &mut Cursor<'_>, major: &mut u8, argument: &mut u64, header_size: &mut usize) -> bool {
+fn read_uint(
+    cursor: &mut Cursor<'_>,
+    major: &mut u8,
+    argument: &mut u64,
+    header_size: &mut usize,
+) -> bool {
     if cursor.offset >= cursor.data.len() {
         return false;
     }
@@ -164,7 +164,12 @@ fn copy_item(cursor: &mut Cursor<'_>, writer: &mut Writer<'_>, depth: usize) -> 
     return copy_bytes(writer, &cursor.data[start..cursor.offset]);
 }
 
-fn read_map_key(cursor: &mut Cursor<'_>, key: &mut u64, start: &mut usize, size: &mut usize) -> bool {
+fn read_map_key(
+    cursor: &mut Cursor<'_>,
+    key: &mut u64,
+    start: &mut usize,
+    size: &mut usize,
+) -> bool {
     let item_start = cursor.offset;
     let mut major = 0u8;
     let mut argument = 0u64;
@@ -186,16 +191,21 @@ fn read_map_key(cursor: &mut Cursor<'_>, key: &mut u64, start: &mut usize, size:
 }
 
 fn write_text(writer: &mut Writer<'_>, text: &str) -> bool {
-    write_uint(writer, 3, text.len() as u64)
-        && copy_bytes(writer, text.as_bytes())
+    write_uint(writer, 3, text.len() as u64) && copy_bytes(writer, text.as_bytes())
 }
 
-fn rewrite_text(cursor: &mut Cursor<'_>, writer: &mut Writer<'_>, replacement: &str, changed: &mut bool) -> bool {
+fn rewrite_text(
+    cursor: &mut Cursor<'_>,
+    writer: &mut Writer<'_>,
+    replacement: &str,
+    changed: &mut bool,
+) -> bool {
     let start = cursor.offset;
     let mut major = 0u8;
     let mut argument = 0u64;
     let mut header_size = 0usize;
-    if !read_uint(cursor, &mut major, &mut argument, &mut header_size) || major != 3
+    if !read_uint(cursor, &mut major, &mut argument, &mut header_size)
+        || major != 3
         || argument > (cursor.data.len() - cursor.offset) as u64
     {
         cursor.offset = start;
@@ -213,7 +223,13 @@ fn rewrite_text(cursor: &mut Cursor<'_>, writer: &mut Writer<'_>, replacement: &
     write_text(writer, replacement)
 }
 
-fn rewrite_item(cursor: &mut Cursor<'_>, writer: &mut Writer<'_>, depth: usize, nested: bool, state: &mut PatchState) -> bool {
+fn rewrite_item(
+    cursor: &mut Cursor<'_>,
+    writer: &mut Writer<'_>,
+    depth: usize,
+    nested: bool,
+    state: &mut PatchState,
+) -> bool {
     let start = cursor.offset;
     let mut major = 0u8;
     let mut argument = 0u64;
@@ -228,7 +244,13 @@ fn rewrite_item(cursor: &mut Cursor<'_>, writer: &mut Writer<'_>, depth: usize, 
     copy_item(cursor, writer, depth)
 }
 
-fn rewrite_map(cursor: &mut Cursor<'_>, writer: &mut Writer<'_>, depth: usize, nested: bool, state: &mut PatchState) -> bool {
+fn rewrite_map(
+    cursor: &mut Cursor<'_>,
+    writer: &mut Writer<'_>,
+    depth: usize,
+    nested: bool,
+    state: &mut PatchState,
+) -> bool {
     if depth > 16 {
         return false;
     }
@@ -261,7 +283,9 @@ fn rewrite_map(cursor: &mut Cursor<'_>, writer: &mut Writer<'_>, depth: usize, n
             let mut value_major = 0u8;
             let mut value = 0u64;
             let mut value_header = 0usize;
-            if !read_uint(cursor, &mut value_major, &mut value, &mut value_header) || value_major != 0 {
+            if !read_uint(cursor, &mut value_major, &mut value, &mut value_header)
+                || value_major != 0
+            {
                 cursor.offset = start;
                 return false;
             }
@@ -271,10 +295,7 @@ fn rewrite_map(cursor: &mut Cursor<'_>, writer: &mut Writer<'_>, depth: usize, n
                     cursor.offset = start;
                     return false;
                 }
-            } else if !copy_bytes(
-                writer,
-                &cursor.data[value_start..cursor.offset],
-            ) {
+            } else if !copy_bytes(writer, &cursor.data[value_start..cursor.offset]) {
                 cursor.offset = start;
                 return false;
             }
@@ -388,7 +409,8 @@ fn patch_extension(input: &[u8], output: &mut [u8]) -> Option<usize> {
     }
 
     let payload = {
-        let mut cursor = Cursor { data: &input[payload_offset..payload_offset + payload_size], offset: 0 };
+        let mut cursor =
+            Cursor { data: &input[payload_offset..payload_offset + payload_size], offset: 0 };
         let mut payload_writer = Writer { data: &mut output[8..], offset: 0 };
         let mut state = PatchState::default();
         if !rewrite_item(&mut cursor, &mut payload_writer, 0, false, &mut state)
@@ -413,55 +435,58 @@ fn patch_extension(input: &[u8], output: &mut [u8]) -> Option<usize> {
     Some(result.offset)
 }
 
-fn is_provisioning_oid(env: &JNIEnv<'_>, oid: jstring) -> bool {
+fn is_provisioning_oid(raw: *mut jni::sys::JNIEnv, oid: jstring) -> bool {
     if oid.is_null() {
         return false;
     }
-    let oid = jni::objects::JString::from_raw(oid);
-    match oid.to_str(env) {
-        Ok(value) => value == PROVISIONING_OID,
-        Err(_) => false,
+    unsafe {
+        let chars = (jni::sys::GetStringUTFChars)(raw, oid, ptr::null_mut());
+        if chars.is_null() {
+            return false;
+        }
+        let matches = CStr::from_ptr(chars).to_bytes() == PROVISIONING_OID.as_bytes();
+        (jni::sys::ReleaseStringUTFChars)(raw, oid, chars);
+        matches
     }
 }
 
-fn maybe_patch(
-    env: &JNIEnv<'_>,
-    original: jbyteArray,
-    oid: jstring,
-) -> jbyteArray {
+fn maybe_patch(raw: *mut jni::sys::JNIEnv, original: jbyteArray, oid: jstring) -> jbyteArray {
     if original.is_null() {
         return original;
     }
-    if !is_provisioning_oid(env, oid) {
+    if !is_provisioning_oid(raw, oid) {
         return original;
     }
-    let original_array = unsafe { jni::objects::JByteArray::from_raw(original) };
-    let length = match env.get_array_length(&original_array) {
-        Ok(length) => length,
-        Err(_) => return original,
-    };
-    if length <= 0 || length as usize > MAX_EXTENSION_SIZE {
-        return original;
+    unsafe {
+        let length = (jni::sys::GetArrayLength)(raw, original);
+        if length <= 0 || length as usize > MAX_EXTENSION_SIZE {
+            return original;
+        }
+        let mut input = vec![0u8; length as usize];
+        (jni::sys::GetByteArrayRegion)(
+            raw,
+            original,
+            0,
+            length,
+            input.as_mut_ptr() as *mut i8,
+        );
+        let mut output = vec![0u8; length as usize + 64];
+        let Some(output_size) = patch_extension(&input, &mut output) else {
+            return original;
+        };
+        let replacement = (jni::sys::NewByteArray)(raw, output_size as jni::sys::jsize);
+        if replacement.is_null() {
+            return original;
+        }
+        (jni::sys::SetByteArrayRegion)(
+            raw,
+            replacement,
+            0,
+            output_size,
+            output.as_ptr() as *const i8,
+        );
+        replacement
     }
-    let mut input = vec![0u8; length as usize];
-    if env.get_byte_array_region(&original_array, 0, &mut input).is_err() {
-        return original;
-    }
-    let mut output = vec![0u8; length as usize + 64];
-    let Some(output_size) = patch_extension(&input, &mut output) else {
-        return original;
-    };
-    let replacement = match env.new_byte_array(output_size as i32) {
-        Ok(replacement) => replacement,
-        Err(_) => return original,
-    };
-    if env
-        .set_byte_array_region(&replacement, 0, &output[..output_size])
-        .is_err()
-    {
-        return original;
-    }
-    replacement.into_inner()
 }
 
 unsafe extern "system" fn hooked_get_extension(
@@ -471,48 +496,53 @@ unsafe extern "system" fn hooked_get_extension(
     holder: jobject,
     oid: jstring,
 ) -> jbyteArray {
-    let env = unsafe { JNIEnv::from_raw(env) };
-    let original = match unsafe { ORIGINAL.load(Ordering::Acquire) }.as_ref() {
-        Some(original) => unsafe {
-            (std::mem::transmute::<*mut c_void, GetExtension>(original))(
-                env.get_raw(),
-                clazz,
-                certificate,
-                holder,
-                oid,
-            )
-        },
-        None => return ptr::null_mut(),
+    let env = match unsafe { JNIEnv::from_raw(env) } {
+        Ok(env) => env,
+        Err(_) => return ptr::null_mut(),
+    };
+    let raw = env.get_raw();
+    let original_ptr = unsafe { ORIGINAL.load(Ordering::Acquire) };
+    if original_ptr.is_null() {
+        return ptr::null_mut();
+    }
+    let original = unsafe {
+        (std::mem::transmute::<*mut c_void, GetExtension>(original_ptr))(
+            raw,
+            clazz,
+            certificate,
+            holder,
+            oid,
+        )
     };
     if original.is_null() {
         return original;
     }
-    maybe_patch(&env, original, oid)
+    maybe_patch(raw, original, oid)
 }
 
 fn install_class_hooks(api: &mut ZygiskApi<'_, V4>, env: &mut JNIEnv<'_>) {
-    let mut method = jni::sys::JNINativeMethod {
+    let mut methods = [jni::sys::JNINativeMethod {
         name: c"X509_get_ext_oid".as_ptr().cast_mut(),
         signature: c"(JLcom/android/org/conscrypt/OpenSSLX509Certificate;Ljava/lang/String;)[B"
             .as_ptr()
             .cast_mut(),
         fnPtr: hooked_get_extension as *mut c_void,
-    };
+    }];
     let _ = env.exception_describe();
     let _ = env.exception_clear();
     unsafe {
         api.hook_jni_native_methods(
             env.unsafe_clone(),
             JNIString::from("com/android/org/conscrypt/NativeCrypto"),
-            &mut method,
+            &mut methods,
         );
     }
     let _ = env.exception_describe();
     let _ = env.exception_clear();
-    if method.fnPtr.is_null() || method.fnPtr == hooked_get_extension as *mut c_void {
+    if methods[0].fnPtr.is_null() || methods[0].fnPtr == hooked_get_extension as *mut c_void {
         return;
     }
-    ORIGINAL.store(method.fnPtr, Ordering::Release);
+    ORIGINAL.store(methods[0].fnPtr, Ordering::Release);
 }
 
 pub(super) fn selected(process: Option<&str>) -> bool {

@@ -33,9 +33,9 @@ mod engineer;
 mod ids;
 #[cfg(target_arch = "aarch64")]
 mod property_area;
+mod rkp;
 mod soter;
 mod strongbox_mask;
-mod rkp;
 
 const PROFILE_PATH: &str = "/data/misc/keystore/omk/data/pif_fingerprint.json";
 const SOTER_PROCESS: &str = soter::PACKAGE;

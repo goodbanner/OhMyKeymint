@@ -35,6 +35,7 @@ mod ids;
 mod property_area;
 mod soter;
 mod strongbox_mask;
+mod rkp;
 
 const PROFILE_PATH: &str = "/data/misc/keystore/omk/data/pif_fingerprint.json";
 const SOTER_PROCESS: &str = soter::PACKAGE;
@@ -159,6 +160,10 @@ impl ZygiskModule for PifSpoofModule {
         }
         if engineer::selected(process.as_deref(), data_dir.as_deref()) {
             engineer::prepare(&mut api, u32::try_from(*args.uid).unwrap_or(u32::MAX));
+            return;
+        }
+        if rkp::selected(process.as_deref()) {
+            rkp::prepare(&mut api, &mut env);
             return;
         }
         let Some(target) = target_process(process.as_deref(), data_dir.as_deref()) else {

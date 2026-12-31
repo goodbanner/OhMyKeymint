@@ -435,17 +435,38 @@ fn patch_extension(input: &[u8], output: &mut [u8]) -> Option<usize> {
     Some(result.offset)
 }
 
+extern "C" {
+    fn GetStringUTFChars(env: *mut jni::sys::JNIEnv, str: jstring, isCopy: *mut jni::sys::jboolean) -> *mut c_char;
+    fn ReleaseStringUTFChars(env: *mut jni::sys::JNIEnv, str: jstring, chars: *const c_char);
+    fn GetArrayLength(env: *mut jni::sys::JNIEnv, array: jni::sys::jarray) -> jni::sys::jsize;
+    fn GetByteArrayRegion(
+        env: *mut jni::sys::JNIEnv,
+        array: jbyteArray,
+        start: jni::sys::jsize,
+        len: jni::sys::jsize,
+        buf: *mut jni::sys::jbyte,
+    );
+    fn SetByteArrayRegion(
+        env: *mut jni::sys::JNIEnv,
+        array: jbyteArray,
+        start: jni::sys::jsize,
+        len: jni::sys::jsize,
+        buf: *const jni::sys::jbyte,
+    );
+    fn NewByteArray(env: *mut jni::sys::JNIEnv, len: jni::sys::jsize) -> jbyteArray;
+}
+
 fn is_provisioning_oid(raw: *mut jni::sys::JNIEnv, oid: jstring) -> bool {
     if oid.is_null() {
         return false;
     }
     unsafe {
-        let chars = (jni::sys::GetStringUTFChars)(raw, oid, ptr::null_mut());
+        let chars = GetStringUTFChars(raw, oid, ptr::null_mut());
         if chars.is_null() {
             return false;
         }
         let matches = CStr::from_ptr(chars).to_bytes() == PROVISIONING_OID.as_bytes();
-        (jni::sys::ReleaseStringUTFChars)(raw, oid, chars);
+        ReleaseStringUTFChars(raw, oid, chars);
         matches
     }
 }
@@ -458,32 +479,26 @@ fn maybe_patch(raw: *mut jni::sys::JNIEnv, original: jbyteArray, oid: jstring) -
         return original;
     }
     unsafe {
-        let length = (jni::sys::GetArrayLength)(raw, original);
+        let length = GetArrayLength(raw, original);
         if length <= 0 || length as usize > MAX_EXTENSION_SIZE {
             return original;
         }
         let mut input = vec![0u8; length as usize];
-        (jni::sys::GetByteArrayRegion)(
-            raw,
-            original,
-            0,
-            length,
-            input.as_mut_ptr() as *mut i8,
-        );
+        GetByteArrayRegion(raw, original, 0, length, input.as_mut_ptr() as *mut jni::sys::jbyte);
         let mut output = vec![0u8; length as usize + 64];
         let Some(output_size) = patch_extension(&input, &mut output) else {
             return original;
         };
-        let replacement = (jni::sys::NewByteArray)(raw, output_size as jni::sys::jsize);
+        let replacement = NewByteArray(raw, output_size as jni::sys::jsize);
         if replacement.is_null() {
             return original;
         }
-        (jni::sys::SetByteArrayRegion)(
+        SetByteArrayRegion(
             raw,
             replacement,
             0,
-            output_size,
-            output.as_ptr() as *const i8,
+            output_size as jni::sys::jsize,
+            output.as_ptr() as *const jni::sys::jbyte,
         );
         replacement
     }
@@ -496,18 +511,13 @@ unsafe extern "system" fn hooked_get_extension(
     holder: jobject,
     oid: jstring,
 ) -> jbyteArray {
-    let env = match unsafe { JNIEnv::from_raw(env) } {
-        Ok(env) => env,
-        Err(_) => return ptr::null_mut(),
-    };
-    let raw = env.get_raw();
     let original_ptr = unsafe { ORIGINAL.load(Ordering::Acquire) };
     if original_ptr.is_null() {
         return ptr::null_mut();
     }
     let original = unsafe {
         (std::mem::transmute::<*mut c_void, GetExtension>(original_ptr))(
-            raw,
+            env,
             clazz,
             certificate,
             holder,
@@ -517,7 +527,7 @@ unsafe extern "system" fn hooked_get_extension(
     if original.is_null() {
         return original;
     }
-    maybe_patch(raw, original, oid)
+    maybe_patch(env, original, oid)
 }
 
 fn install_class_hooks(api: &mut ZygiskApi<'_, V4>, env: &mut JNIEnv<'_>) {
